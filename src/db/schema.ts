@@ -1,0 +1,249 @@
+import {
+  pgTable,
+  pgEnum,
+  uuid,
+  varchar,
+  text,
+  boolean,
+  timestamp,
+  date,
+  doublePrecision,
+  integer,
+  uniqueIndex,
+  index,
+} from "drizzle-orm/pg-core";
+import { relations } from "drizzle-orm";
+
+export const userRoleEnum = pgEnum("user_role", [
+  "ADMIN",
+  "PIMPINAN",
+  "PEGAWAI",
+]);
+
+export const teamRoleEnum = pgEnum("team_role", ["LEADER", "MEMBER"]);
+
+export const lhpStatusEnum = pgEnum("lhp_status", ["DRAFT", "FINAL"]);
+
+export const photoSourceEnum = pgEnum("photo_source", [
+  "LIVE_CAMERA",
+  "UPLOAD",
+]);
+
+export const gpsStatusEnum = pgEnum("gps_status", [
+  "VERIFIED",
+  "DATE_MISMATCH",
+  "NO_GPS",
+]);
+
+export const blockScopeEnum = pgEnum("block_scope", [
+  "GLOBAL",
+  "TEAM",
+  "USER",
+]);
+
+export const blockTypeEnum = pgEnum("block_type", [
+  "FULL_BLOCK",
+  "TEAM_ONLY",
+]);
+
+export const users = pgTable("users", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  username: varchar("username", { length: 64 }).notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  name: varchar("name", { length: 150 }).notNull(),
+  nip: varchar("nip", { length: 40 }),
+  jabatan: varchar("jabatan", { length: 120 }),
+  role: userRoleEnum("role").default("PEGAWAI").notNull(),
+  signatureUrl: text("signature_url"),
+  signaturePath: text("signature_path"),
+  isActive: boolean("is_active").default(true).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+
+export const teams = pgTable("teams", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  code: varchar("code", { length: 40 }).notNull().unique(),
+  name: varchar("name", { length: 150 }).notNull(),
+  defaultPerihal: text("default_perihal").notNull(),
+  description: text("description"),
+  color: varchar("color", { length: 20 }).default("#2563eb").notNull(),
+  isActive: boolean("is_active").default(true).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+
+export const teamMembers = pgTable(
+  "team_members",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    teamId: uuid("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    teamRole: teamRoleEnum("team_role").default("MEMBER").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("team_members_team_user_idx").on(table.teamId, table.userId),
+  ]
+);
+
+export const lhps = pgTable(
+  "lhps",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    teamId: uuid("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "restrict" }),
+    taskDate: date("task_date", { mode: "string" }).notNull(),
+    destination: varchar("destination", { length: 255 }).notNull(),
+    perihal: text("perihal").notNull(),
+    reportContent: text("report_content").default("").notNull(),
+    status: lhpStatusEnum("status").default("DRAFT").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("lhps_user_task_date_unique").on(table.userId, table.taskDate),
+    index("lhps_team_date_idx").on(table.teamId, table.taskDate),
+    index("lhps_task_date_idx").on(table.taskDate),
+  ]
+);
+
+export const lhpPhotos = pgTable(
+  "lhp_photos",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    lhpId: uuid("lhp_id")
+      .notNull()
+      .references(() => lhps.id, { onDelete: "cascade" }),
+    imageUrl: text("image_url").notNull(),
+    storagePath: text("storage_path").notNull(),
+    caption: varchar("caption", { length: 255 }),
+    source: photoSourceEnum("source").default("UPLOAD").notNull(),
+    latitude: doublePrecision("latitude"),
+    longitude: doublePrecision("longitude"),
+    accuracyMeters: doublePrecision("accuracy_meters"),
+    capturedAt: timestamp("captured_at", { withTimezone: true }),
+    exifDevice: varchar("exif_device", { length: 150 }),
+    gpsStatus: gpsStatusEnum("gps_status").default("NO_GPS").notNull(),
+    sortOrder: integer("sort_order").default(0).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [index("lhp_photos_lhp_idx").on(table.lhpId)]
+);
+
+export const calendarBlocks = pgTable(
+  "calendar_blocks",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    title: varchar("title", { length: 180 }).notNull(),
+    reason: text("reason"),
+    startDate: date("start_date", { mode: "string" }).notNull(),
+    endDate: date("end_date", { mode: "string" }).notNull(),
+    scope: blockScopeEnum("scope").default("GLOBAL").notNull(),
+    blockType: blockTypeEnum("block_type").default("FULL_BLOCK").notNull(),
+    teamId: uuid("team_id").references(() => teams.id, { onDelete: "cascade" }),
+    targetUserId: uuid("target_user_id").references(() => users.id, {
+      onDelete: "cascade",
+    }),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("calendar_blocks_dates_idx").on(table.startDate, table.endDate),
+  ]
+);
+
+// Relations
+export const usersRelations = relations(users, ({ many }) => ({
+  teamMemberships: many(teamMembers),
+  lhps: many(lhps),
+  targetedBlocks: many(calendarBlocks, { relationName: "targetUser" }),
+}));
+
+export const teamsRelations = relations(teams, ({ many }) => ({
+  members: many(teamMembers),
+  lhps: many(lhps),
+  blocks: many(calendarBlocks),
+}));
+
+export const teamMembersRelations = relations(teamMembers, ({ one }) => ({
+  team: one(teams, {
+    fields: [teamMembers.teamId],
+    references: [teams.id],
+  }),
+  user: one(users, {
+    fields: [teamMembers.userId],
+    references: [users.id],
+  }),
+}));
+
+export const lhpsRelations = relations(lhps, ({ one, many }) => ({
+  user: one(users, {
+    fields: [lhps.userId],
+    references: [users.id],
+  }),
+  team: one(teams, {
+    fields: [lhps.teamId],
+    references: [teams.id],
+  }),
+  photos: many(lhpPhotos),
+}));
+
+export const lhpPhotosRelations = relations(lhpPhotos, ({ one }) => ({
+  lhp: one(lhps, {
+    fields: [lhpPhotos.lhpId],
+    references: [lhps.id],
+  }),
+}));
+
+export const calendarBlocksRelations = relations(calendarBlocks, ({ one }) => ({
+  team: one(teams, {
+    fields: [calendarBlocks.teamId],
+    references: [teams.id],
+  }),
+  targetUser: one(users, {
+    fields: [calendarBlocks.targetUserId],
+    references: [users.id],
+    relationName: "targetUser",
+  }),
+  createdBy: one(users, {
+    fields: [calendarBlocks.createdById],
+    references: [users.id],
+    relationName: "createdBy",
+  }),
+}));
+
+export type User = typeof users.$inferSelect;
+export type Team = typeof teams.$inferSelect;
+export type TeamMember = typeof teamMembers.$inferSelect;
+export type Lhp = typeof lhps.$inferSelect;
+export type LhpPhoto = typeof lhpPhotos.$inferSelect;
+export type CalendarBlock = typeof calendarBlocks.$inferSelect;

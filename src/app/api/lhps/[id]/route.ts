@@ -1,0 +1,231 @@
+import { NextResponse } from "next/server";
+import { asc, eq } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "@/db";
+import { lhpPhotos, lhps, teams, users } from "@/db/schema";
+import { getCurrentUser } from "@/lib/auth";
+import {
+  evaluateGpsStatus,
+  validateLhpDateForUser,
+} from "@/lib/calendar-rules";
+import { deleteMediaFile } from "@/lib/storage";
+
+const updateLhpSchema = z.object({
+  teamId: z.string().uuid().optional(),
+  taskDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  destination: z.string().trim().min(2).max(255).optional(),
+  perihal: z.string().trim().min(3).optional(),
+  reportContent: z.string().optional(),
+  status: z.enum(["DRAFT", "FINAL"]).optional(),
+});
+
+async function fetchLhpWithAccessCheck(
+  lhpId: string,
+  currentUser: NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>
+) {
+  const [row] = await db
+    .select({
+      id: lhps.id,
+      userId: lhps.userId,
+      teamId: lhps.teamId,
+      taskDate: lhps.taskDate,
+      destination: lhps.destination,
+      perihal: lhps.perihal,
+      reportContent: lhps.reportContent,
+      status: lhps.status,
+      createdAt: lhps.createdAt,
+      updatedAt: lhps.updatedAt,
+      userName: users.name,
+      userNip: users.nip,
+      userSignatureUrl: users.signatureUrl,
+      teamCode: teams.code,
+      teamName: teams.name,
+      teamColor: teams.color,
+    })
+    .from(lhps)
+    .innerJoin(users, eq(lhps.userId, users.id))
+    .innerJoin(teams, eq(lhps.teamId, teams.id))
+    .where(eq(lhps.id, lhpId))
+    .limit(1);
+
+  if (!row) return { status: 404 as const, lhp: null };
+
+  const isOwner = row.userId === currentUser.id;
+  const canView =
+    isOwner ||
+    currentUser.role === "ADMIN" ||
+    currentUser.role === "PIMPINAN" ||
+    currentUser.ledTeamIds.includes(row.teamId);
+
+  if (!canView) return { status: 403 as const, lhp: null };
+
+  const photos = await db
+    .select()
+    .from(lhpPhotos)
+    .where(eq(lhpPhotos.lhpId, lhpId))
+    .orderBy(asc(lhpPhotos.sortOrder), asc(lhpPhotos.createdAt));
+
+  return {
+    status: 200 as const,
+    lhp: { ...row, photos },
+    isOwner,
+  };
+}
+
+export async function GET(
+  _req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const currentUser = await getCurrentUser();
+  if (!currentUser) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { id } = await context.params;
+  const result = await fetchLhpWithAccessCheck(id, currentUser);
+  if (result.status === 404) {
+    return NextResponse.json({ error: "LHP tidak ditemukan" }, { status: 404 });
+  }
+  if (result.status === 403) {
+    return NextResponse.json({ error: "Akses ditolak" }, { status: 403 });
+  }
+
+  return NextResponse.json({ lhp: result.lhp });
+}
+
+export async function PATCH(
+  req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const currentUser = await getCurrentUser();
+  if (!currentUser) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { id } = await context.params;
+  const [existing] = await db
+    .select()
+    .from(lhps)
+    .where(eq(lhps.id, id))
+    .limit(1);
+
+  if (!existing) {
+    return NextResponse.json({ error: "LHP tidak ditemukan" }, { status: 404 });
+  }
+  if (existing.userId !== currentUser.id && currentUser.role !== "ADMIN") {
+    return NextResponse.json({ error: "Akses ditolak" }, { status: 403 });
+  }
+
+  try {
+    const body = await req.json();
+    const parsed = updateLhpSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Input tidak valid" },
+        { status: 400 }
+      );
+    }
+
+    const d = parsed.data;
+    const targetDate = d.taskDate ?? existing.taskDate;
+    const targetTeamId = d.teamId ?? existing.teamId;
+
+    if (targetDate !== existing.taskDate || targetTeamId !== existing.teamId) {
+      const check = await validateLhpDateForUser({
+        userId: existing.userId,
+        taskDate: targetDate,
+        teamId: targetTeamId,
+        excludeLhpId: id,
+      });
+      if (!check.allowed) {
+        return NextResponse.json({ error: check.reason }, { status: 409 });
+      }
+    }
+
+    const [updated] = await db
+      .update(lhps)
+      .set({
+        ...(d.teamId !== undefined ? { teamId: d.teamId } : {}),
+        ...(d.taskDate !== undefined ? { taskDate: d.taskDate } : {}),
+        ...(d.destination !== undefined ? { destination: d.destination } : {}),
+        ...(d.perihal !== undefined ? { perihal: d.perihal } : {}),
+        ...(d.reportContent !== undefined
+          ? { reportContent: d.reportContent }
+          : {}),
+        ...(d.status !== undefined ? { status: d.status } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(lhps.id, id))
+      .returning();
+
+    // Jika taskDate berubah, evaluasi ulang status GPS semua foto pada LHP ini
+    if (d.taskDate && d.taskDate !== existing.taskDate) {
+      const photos = await db
+        .select()
+        .from(lhpPhotos)
+        .where(eq(lhpPhotos.lhpId, id));
+      for (const p of photos) {
+        const newStatus = evaluateGpsStatus({
+          latitude: p.latitude,
+          longitude: p.longitude,
+          capturedAt: p.capturedAt,
+          taskDate: d.taskDate,
+        });
+        if (newStatus !== p.gpsStatus) {
+          await db
+            .update(lhpPhotos)
+            .set({ gpsStatus: newStatus })
+            .where(eq(lhpPhotos.id, p.id));
+        }
+      }
+    }
+
+    return NextResponse.json({ lhp: updated });
+  } catch (err) {
+    console.error("Update LHP error:", err);
+    return NextResponse.json(
+      { error: "Gagal memperbarui LHP" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(
+  _req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const currentUser = await getCurrentUser();
+  if (!currentUser) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { id } = await context.params;
+  const [existing] = await db
+    .select()
+    .from(lhps)
+    .where(eq(lhps.id, id))
+    .limit(1);
+
+  if (!existing) {
+    return NextResponse.json({ error: "LHP tidak ditemukan" }, { status: 404 });
+  }
+  if (existing.userId !== currentUser.id && currentUser.role !== "ADMIN") {
+    return NextResponse.json({ error: "Akses ditolak" }, { status: 403 });
+  }
+
+  const photos = await db
+    .select({ storagePath: lhpPhotos.storagePath })
+    .from(lhpPhotos)
+    .where(eq(lhpPhotos.lhpId, id));
+
+  await db.delete(lhps).where(eq(lhps.id, id));
+
+  for (const p of photos) {
+    await deleteMediaFile(p.storagePath);
+  }
+
+  return NextResponse.json({ ok: true });
+}

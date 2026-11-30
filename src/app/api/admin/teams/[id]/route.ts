@@ -1,0 +1,101 @@
+import { NextResponse } from "next/server";
+import { eq } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "@/db";
+import { teamMembers, teams } from "@/db/schema";
+import { getCurrentUser } from "@/lib/auth";
+
+const updateTeamSchema = z.object({
+  name: z.string().trim().min(2).max(150).optional(),
+  defaultPerihal: z.string().trim().min(3).optional(),
+  description: z.string().trim().nullable().optional(),
+  color: z.string().trim().optional(),
+  isActive: z.boolean().optional(),
+  members: z
+    .array(
+      z.object({
+        userId: z.string().uuid(),
+        teamRole: z.enum(["LEADER", "MEMBER"]),
+      })
+    )
+    .optional(),
+});
+
+export async function PATCH(
+  req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const currentUser = await getCurrentUser();
+  if (!currentUser || currentUser.role !== "ADMIN") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const { id } = await context.params;
+  try {
+    const body = await req.json();
+    const parsed = updateTeamSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Input tidak valid" },
+        { status: 400 }
+      );
+    }
+
+    const updateData: Record<string, unknown> = { updatedAt: new Date() };
+    if (parsed.data.name !== undefined) updateData.name = parsed.data.name;
+    if (parsed.data.defaultPerihal !== undefined)
+      updateData.defaultPerihal = parsed.data.defaultPerihal;
+    if (parsed.data.description !== undefined)
+      updateData.description = parsed.data.description || null;
+    if (parsed.data.color !== undefined) updateData.color = parsed.data.color;
+    if (parsed.data.isActive !== undefined)
+      updateData.isActive = parsed.data.isActive;
+
+    await db.update(teams).set(updateData).where(eq(teams.id, id));
+
+    if (parsed.data.members !== undefined) {
+      await db.delete(teamMembers).where(eq(teamMembers.teamId, id));
+      if (parsed.data.members.length > 0) {
+        await db.insert(teamMembers).values(
+          parsed.data.members.map((m) => ({
+            teamId: id,
+            userId: m.userId,
+            teamRole: m.teamRole,
+          }))
+        );
+      }
+    }
+
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    console.error("Update team error:", err);
+    return NextResponse.json(
+      { error: "Gagal memperbarui tim" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(
+  _req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const currentUser = await getCurrentUser();
+  if (!currentUser || currentUser.role !== "ADMIN") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const { id } = await context.params;
+  try {
+    await db.delete(teams).where(eq(teams.id, id));
+    return NextResponse.json({ ok: true });
+  } catch {
+    return NextResponse.json(
+      {
+        error:
+          "Tim tidak dapat dihapus karena sudah memiliki data LHP. Nonaktifkan saja tim ini.",
+      },
+      { status: 409 }
+    );
+  }
+}

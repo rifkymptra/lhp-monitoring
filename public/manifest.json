@@ -1,0 +1,10 @@
+{
+  "name": "SIPANDU - Sistem Informasi Perjalanan Dinas Terpadu",
+  "short_name": "SIPANDU",
+  "description": "Auto-generate Laporan Hasil Perjalanan Dinas & Monitoring Lapangan",
+  "start_url": "/dashboard",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f4c81",
+  "orientation": "portrait"
+}
