@@ -1,20 +1,38 @@
-import { and, eq, gte, lte, ne } from "drizzle-orm";
+import { and, eq, gte, inArray, lte, ne } from "drizzle-orm";
 import { db } from "@/db";
-import { calendarBlocks, lhps, teamMembers, teams } from "@/db/schema";
+import {
+  calendarBlocks,
+  calendarBlockUsers,
+  lhps,
+  teamMembers,
+  teams,
+} from "@/db/schema";
+
+export interface CalendarWarningItem {
+  id: string;
+  title: string;
+  reason: string | null;
+  scope: "GLOBAL" | "TEAM" | "USER";
+  blockType: "FULL_BLOCK" | "TEAM_ONLY";
+  teamId: string | null;
+  teamCode: string | null;
+  teamName: string | null;
+  message: string;
+}
 
 export interface DateValidationResult {
   allowed: boolean;
   reason?: string;
-  conflictType?: "EXISTING_LHP" | "FULL_BLOCK" | "TEAM_ONLY_BLOCK";
+  conflictType?: "EXISTING_LHP";
   existingLhpId?: string;
-  allowedTeamId?: string;
-  allowedTeamName?: string;
+  warnings: CalendarWarningItem[];
 }
 
 /**
- * Validasi aturan:
- * 1. 1 Pegawai maksimal 1 LHP per tanggal (taskDate)
- * 2. Cek apakah ada blokir kalender (GLOBAL, TEAM, atau USER) yang aktif pada tanggal tsb
+ * Validasi aturan tanggal:
+ * 1. KERAS (blocking): 1 Pegawai maksimal 1 LHP per tanggal (taskDate)
+ * 2. SOFT WARNING (tidak memblokir): Penandaan tanggal oleh Admin (Global / Per Tim / Per Pegawai)
+ *    Pegawai tetap boleh membuat LHP, namun ditampilkan peringatan agar tahu ada agenda kantor/tim.
  */
 export async function validateLhpDateForUser(params: {
   userId: string;
@@ -24,7 +42,7 @@ export async function validateLhpDateForUser(params: {
 }): Promise<DateValidationResult> {
   const { userId, taskDate, teamId, excludeLhpId } = params;
 
-  // 1. Cek bentrok LHP milik pegawai di tanggal yang sama
+  // 1. Cek bentrok LHP milik pegawai di tanggal yang sama (aturan keras 1 hari = 1 LHP)
   const existingConditions = [
     eq(lhps.userId, userId),
     eq(lhps.taskDate, taskDate),
@@ -50,17 +68,18 @@ export async function validateLhpDateForUser(params: {
       conflictType: "EXISTING_LHP",
       existingLhpId: existing.id,
       reason: `Tanggal ${taskDate} sudah memiliki LHP (${existing.teamName} - ${existing.destination}). Dalam 1 hari hanya diperbolehkan 1 LHP.`,
+      warnings: [],
     };
   }
 
-  // 2. Ambil daftar tim pegawai untuk memeriksa blokir berscope TEAM
+  // 2. Ambil daftar tim pegawai untuk memeriksa penandaan berscope TEAM
   const memberships = await db
     .select({ teamId: teamMembers.teamId })
     .from(teamMembers)
     .where(eq(teamMembers.userId, userId));
   const userTeamIds = new Set(memberships.map((m) => m.teamId));
 
-  // 3. Ambil semua blokir kalender yang mencakup taskDate
+  // 3. Ambil semua penandaan kalender yang mencakup taskDate
   const blocks = await db
     .select({
       id: calendarBlocks.id,
@@ -70,6 +89,7 @@ export async function validateLhpDateForUser(params: {
       blockType: calendarBlocks.blockType,
       teamId: calendarBlocks.teamId,
       targetUserId: calendarBlocks.targetUserId,
+      teamCode: teams.code,
       teamName: teams.name,
     })
     .from(calendarBlocks)
@@ -81,45 +101,87 @@ export async function validateLhpDateForUser(params: {
       )
     );
 
-  // Filter blokir yang berlaku untuk user ini
+  // Ambil daftar user target dari tabel relasi multi-user (calendar_block_users)
+  const blockIds = blocks.map((b) => b.id);
+  const blockUserRows =
+    blockIds.length > 0
+      ? await db
+          .select({
+            blockId: calendarBlockUsers.blockId,
+            userId: calendarBlockUsers.userId,
+          })
+          .from(calendarBlockUsers)
+          .where(inArray(calendarBlockUsers.blockId, blockIds))
+      : [];
+
+  const targetUsersByBlock = new Map<string, Set<string>>();
+  for (const row of blockUserRows) {
+    const set = targetUsersByBlock.get(row.blockId) || new Set<string>();
+    set.add(row.userId);
+    targetUsersByBlock.set(row.blockId, set);
+  }
+
+  // Filter penandaan yang berlaku untuk user ini
   const applicableBlocks = blocks.filter((b) => {
     if (b.scope === "GLOBAL") return true;
-    if (b.scope === "USER" && b.targetUserId === userId) return true;
+    if (b.scope === "USER") {
+      const multiSet = targetUsersByBlock.get(b.id);
+      if (multiSet && multiSet.has(userId)) return true;
+      if (b.targetUserId === userId) return true;
+      return false;
+    }
     if (b.scope === "TEAM" && b.teamId && userTeamIds.has(b.teamId)) return true;
     return false;
   });
 
-  // Prioritaskan FULL_BLOCK
-  const fullBlock = applicableBlocks.find((b) => b.blockType === "FULL_BLOCK");
-  if (fullBlock) {
-    return {
-      allowed: false,
-      conflictType: "FULL_BLOCK",
-      reason: `Tanggal ${taskDate} dikunci oleh Admin: "${fullBlock.title}"${fullBlock.reason ? ` (${fullBlock.reason})` : ""}.`,
-    };
-  }
-
-  // Cek TEAM_ONLY block
-  const teamOnlyBlocks = applicableBlocks.filter(
-    (b) => b.blockType === "TEAM_ONLY" && b.teamId
-  );
-  if (teamOnlyBlocks.length > 0 && teamId) {
-    const matched = teamOnlyBlocks.some((b) => b.teamId === teamId);
-    if (!matched) {
-      const names = teamOnlyBlocks
-        .map((b) => b.teamName || "Tim Khusus")
-        .join(", ");
-      return {
-        allowed: false,
-        conflictType: "TEAM_ONLY_BLOCK",
-        allowedTeamId: teamOnlyBlocks[0].teamId || undefined,
-        allowedTeamName: names,
-        reason: `Tanggal ${taskDate} dikhususkan oleh Admin hanya untuk kegiatan: ${names} (${teamOnlyBlocks[0].title}).`,
-      };
+  const warnings: CalendarWarningItem[] = [];
+  for (const b of applicableBlocks) {
+    if (b.blockType === "TEAM_ONLY" && b.teamId) {
+      if (teamId && teamId === b.teamId) {
+        // Jika pegawai sudah memilih tim yang sesuai prioritas, cukup info ringan
+        warnings.push({
+          id: b.id,
+          title: b.title,
+          reason: b.reason,
+          scope: b.scope,
+          blockType: b.blockType,
+          teamId: b.teamId,
+          teamCode: b.teamCode,
+          teamName: b.teamName,
+          message: `Agenda terjadwal pada ${taskDate}: "${b.title}" (${b.teamName || "Tim"}).`,
+        });
+      } else {
+        warnings.push({
+          id: b.id,
+          title: b.title,
+          reason: b.reason,
+          scope: b.scope,
+          blockType: b.blockType,
+          teamId: b.teamId,
+          teamCode: b.teamCode,
+          teamName: b.teamName,
+          message: `Peringatan: Tanggal ${taskDate} ditandai untuk kegiatan ${b.teamName || "khusus"} ("${b.title}")${b.reason ? ` — ${b.reason}` : ""}. Anda tetap dapat membuat LHP jika mendapat penugasan khusus.`,
+        });
+      }
+    } else {
+      warnings.push({
+        id: b.id,
+        title: b.title,
+        reason: b.reason,
+        scope: b.scope,
+        blockType: b.blockType,
+        teamId: b.teamId,
+        teamCode: b.teamCode,
+        teamName: b.teamName,
+        message: `Peringatan: Tanggal ${taskDate} ditandai Admin untuk "${b.title}"${b.reason ? ` (${b.reason})` : ""}. Anda tetap diperbolehkan membuat LHP jika mendapat penugasan lain.`,
+      });
     }
   }
 
-  return { allowed: true };
+  return {
+    allowed: true,
+    warnings,
+  };
 }
 
 /**
@@ -143,7 +205,8 @@ export function evaluateGpsStatus(params: {
   }
 
   if (capturedAt) {
-    const dt = typeof capturedAt === "string" ? new Date(capturedAt) : capturedAt;
+    const dt =
+      typeof capturedAt === "string" ? new Date(capturedAt) : capturedAt;
     if (!Number.isNaN(dt.getTime())) {
       // Konversi ke tanggal WIB (UTC+7) agar tidak meleset tengah malam
       const wibMs = dt.getTime() + 7 * 60 * 60 * 1000;

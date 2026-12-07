@@ -1,12 +1,17 @@
 import { NextResponse } from "next/server";
-import { and, eq, gte, lte } from "drizzle-orm";
+import { and, eq, gte, inArray, lte } from "drizzle-orm";
 import { db } from "@/db";
-import { calendarBlocks, lhps, teams } from "@/db/schema";
+import {
+  calendarBlocks,
+  calendarBlockUsers,
+  lhps,
+  teams,
+} from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 
 /**
  * GET /api/calendar?month=YYYY-MM
- * Mengembalikan daftar LHP milik user + semua blokir kalender yang berlaku pada bulan tersebut
+ * Mengembalikan daftar LHP milik user + semua penandaan/peringatan kalender yang berlaku pada bulan tersebut
  */
 export async function GET(req: Request) {
   const currentUser = await getCurrentUser();
@@ -71,10 +76,34 @@ export async function GET(req: Request) {
       )
     );
 
+  const blockIds = allBlocks.map((b) => b.id);
+  const blockUserRows =
+    blockIds.length > 0
+      ? await db
+          .select({
+            blockId: calendarBlockUsers.blockId,
+            userId: calendarBlockUsers.userId,
+          })
+          .from(calendarBlockUsers)
+          .where(inArray(calendarBlockUsers.blockId, blockIds))
+      : [];
+
+  const targetUsersByBlock = new Map<string, Set<string>>();
+  for (const row of blockUserRows) {
+    const set = targetUsersByBlock.get(row.blockId) || new Set<string>();
+    set.add(row.userId);
+    targetUsersByBlock.set(row.blockId, set);
+  }
+
   const userTeamIds = new Set(currentUser.teams.map((t) => t.teamId));
   const applicableBlocks = allBlocks.filter((b) => {
     if (b.scope === "GLOBAL") return true;
-    if (b.scope === "USER" && b.targetUserId === currentUser.id) return true;
+    if (b.scope === "USER") {
+      const multiSet = targetUsersByBlock.get(b.id);
+      if (multiSet && multiSet.has(currentUser.id)) return true;
+      if (b.targetUserId === currentUser.id) return true;
+      return false;
+    }
     if (b.scope === "TEAM" && b.teamId && userTeamIds.has(b.teamId)) return true;
     return false;
   });

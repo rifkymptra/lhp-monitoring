@@ -6,5 +6,19 @@
   "display": "standalone",
   "background_color": "#f8fafc",
   "theme_color": "#0f4c81",
-  "orientation": "portrait"
+  "orientation": "portrait",
+  "shortcuts": [
+    {
+      "name": "Jepret Bukti Lapangan",
+      "short_name": "Jepret Foto",
+      "description": "Ambil foto lapangan + GPS langsung ke Bank Foto dalam 5 detik",
+      "url": "/photos?capture=1"
+    },
+    {
+      "name": "Buat LHP Baru",
+      "short_name": "Buat LHP",
+      "description": "Buat Laporan Hasil Perjalanan Dinas",
+      "url": "/lhp/new"
+    }
+  ]
 }

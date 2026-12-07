@@ -1,28 +1,43 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowLeft,
   Camera,
+  Check,
   CheckCircle2,
   Download,
   ExternalLink,
   ImagePlus,
+  Images,
+  Info,
   Loader2,
   MapPin,
+  PenTool,
   Save,
   ShieldAlert,
   Trash2,
-  PenTool,
+  X,
 } from "lucide-react";
 import {
   getLiveBrowserGps,
   processPhotoBeforeUpload,
   type ExtractedPhotoPayload,
+  type LiveGpsResult,
 } from "@/lib/photo-client";
+import { LiveCameraModal } from "@/components/LiveCameraModal";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { SpkrtFormSection } from "@/components/SpkrtFormSection";
+import {
+  buildSpkrtDestination,
+  buildSpkrtLhpNarrative,
+  buildSpkrtPerihal,
+  createEmptySpkrtFormData,
+  type Spkrt2027FormData,
+} from "@/lib/spkrt-form";
 import { formatIndonesianDateTime, getTodayWib } from "@/lib/utils";
 
 interface TeamOption {
@@ -31,6 +46,7 @@ interface TeamOption {
   name: string;
   defaultPerihal: string;
   color: string;
+  formType?: string;
 }
 
 interface SavedPhoto {
@@ -52,32 +68,54 @@ interface PendingPhoto extends ExtractedPhotoPayload {
   caption: string;
 }
 
+interface BankPhotoOption {
+  id: string;
+  imageUrl: string;
+  note: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  accuracyMeters: number | null;
+  capturedAt: string;
+  exifDevice: string | null;
+  usedInLhpId: string | null;
+}
+
 interface InitialLhp {
   id: string;
   userId: string;
   userName?: string;
   teamId: string;
+  teamFormType?: string;
   taskDate: string;
   destination: string;
   perihal: string;
   reportContent: string;
+  formData?: Spkrt2027FormData | null;
   status: "DRAFT" | "FINAL";
   photos: SavedPhoto[];
+}
+
+function isImageFile(file: File): boolean {
+  if (file.type && file.type.startsWith("image/")) return true;
+  return /\.(jpe?g|png|webp|heic|heif|bmp)$/i.test(file.name);
 }
 
 export function LhpEditor({
   initialLhp,
   defaultDate,
   defaultTeamId,
+  initialBankPhotoIds,
   readOnly = false,
 }: {
   initialLhp?: InitialLhp;
   defaultDate?: string;
   defaultTeamId?: string;
+  initialBankPhotoIds?: string[];
   readOnly?: boolean;
 }) {
   const router = useRouter();
   const isEditing = Boolean(initialLhp);
+  const nativeCameraInputRef = useRef<HTMLInputElement | null>(null);
 
   const [teams, setTeams] = useState<TeamOption[]>([]);
   const [hasSignature, setHasSignature] = useState<boolean>(true);
@@ -94,6 +132,14 @@ export function LhpEditor({
   const [reportContent, setReportContent] = useState(
     initialLhp?.reportContent || ""
   );
+  const [spkrtForm, setSpkrtForm] = useState<Spkrt2027FormData>(
+    initialLhp?.formData
+      ? { ...createEmptySpkrtFormData(), ...initialLhp.formData }
+      : createEmptySpkrtFormData()
+  );
+  const [narrativeEditedManually, setNarrativeEditedManually] = useState(
+    Boolean(initialLhp?.reportContent && initialLhp?.formData)
+  );
   const [status, setStatus] = useState<"DRAFT" | "FINAL">(
     initialLhp?.status || "DRAFT"
   );
@@ -101,30 +147,76 @@ export function LhpEditor({
     initialLhp?.photos || []
   );
   const [pendingPhotos, setPendingPhotos] = useState<PendingPhoto[]>([]);
+  const [bankPhotos, setBankPhotos] = useState<BankPhotoOption[]>([]);
+  const [pendingBankPhotos, setPendingBankPhotos] = useState<BankPhotoOption[]>(
+    []
+  );
+  const [bankModalOpen, setBankModalOpen] = useState(false);
+  const [bankModalSelectedIds, setBankModalSelectedIds] = useState<string[]>(
+    []
+  );
+  const [attachingBank, setAttachingBank] = useState(false);
 
   const [dateWarning, setDateWarning] = useState<{
     allowed: boolean;
     reason?: string;
     existingLhpId?: string;
+    warnings?: Array<{
+      id: string;
+      title: string;
+      reason: string | null;
+      message: string;
+    }>;
   } | null>(null);
 
+  const [cameraModalOpen, setCameraModalOpen] = useState(false);
   const [processingPhoto, setProcessingPhoto] = useState(false);
   const [gpsStatusText, setGpsStatusText] = useState("");
+  const [photoDiagnosticNotice, setPhotoDiagnosticNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [confirmState, setConfirmState] = useState<{
+    open: boolean;
+    title: string;
+    description: string;
+    confirmLabel: string;
+    variant: "danger" | "warning" | "primary";
+    onConfirm: () => Promise<void> | void;
+  } | null>(null);
+  const [confirmLoading, setConfirmLoading] = useState(false);
 
-  // Load teams & signature status
+  // Load teams, signature status & Bank Foto Lapangan
   useEffect(() => {
     Promise.all([
       fetch("/api/auth/me").then((r) => r.json()),
       fetch("/api/admin/teams").then((r) => r.json()),
-    ]).then(([meData, teamsData]) => {
+      readOnly
+        ? Promise.resolve({ photos: [] })
+        : fetch("/api/field-photos").then((r) => (r.ok ? r.json() : { photos: [] })),
+    ]).then(([meData, teamsData, bankData]) => {
       const user = meData.user;
       if (user) {
         setHasSignature(Boolean(user.signatureUrl));
+        // Auto-isi P.12 Pengawas (PML) dari profil jika masih kosong
+        setSpkrtForm((prev) => ({
+          ...prev,
+          pmlName: prev.pmlName || user.name || "",
+          pmlCode: prev.pmlCode || user.nip || "",
+        }));
       }
-      // Gunakan tim milik user jika ada, atau semua tim aktif sebagai fallback
+
+      const loadedBank: BankPhotoOption[] = bankData.photos || [];
+      setBankPhotos(loadedBank);
+      if (!initialLhp && initialBankPhotoIds && initialBankPhotoIds.length > 0) {
+        const preselected = loadedBank.filter((b) =>
+          initialBankPhotoIds.includes(b.id)
+        );
+        if (preselected.length > 0) {
+          setPendingBankPhotos(preselected);
+        }
+      }
+
       const allActiveTeams: TeamOption[] = (teamsData.teams || []).filter(
         (t: TeamOption & { isActive?: boolean }) => t.isActive !== false
       );
@@ -150,9 +242,9 @@ export function LhpEditor({
         }
       }
     });
-  }, [initialLhp, defaultTeamId]);
+  }, [initialLhp, defaultTeamId, initialBankPhotoIds, readOnly]);
 
-  // Live validasi tanggal terhadap aturan 1 hari = 1 LHP & blokir Admin
+  // Live validasi tanggal terhadap aturan 1 hari = 1 LHP & penandaan Admin
   useEffect(() => {
     if (readOnly || !taskDate) return;
     const params = new URLSearchParams({ date: taskDate });
@@ -169,11 +261,38 @@ export function LhpEditor({
     return () => clearTimeout(timer);
   }, [taskDate, teamId, initialLhp?.id, readOnly]);
 
+  const selectedTeam = teams.find((t) => t.id === teamId);
+  const isSpkrtForm =
+    selectedTeam?.formType === "SPKRT_2027" ||
+    (!selectedTeam && initialLhp?.teamFormType === "SPKRT_2027");
+
+  function handleSpkrtFormChange(next: Spkrt2027FormData) {
+    setSpkrtForm(next);
+    const autoDest = buildSpkrtDestination(next);
+    if (autoDest) setDestination(autoDest);
+    setPerihal(buildSpkrtPerihal(next));
+    if (!narrativeEditedManually) {
+      setReportContent(buildSpkrtLhpNarrative(next));
+    }
+  }
+
+  function handleResetNarrativeToAuto() {
+    setNarrativeEditedManually(false);
+    setReportContent(buildSpkrtLhpNarrative(spkrtForm));
+  }
+
   function handleTeamChange(newTeamId: string) {
     setTeamId(newTeamId);
     const chosen = teams.find((t) => t.id === newTeamId);
     if (chosen && !isEditing) {
-      setPerihal(chosen.defaultPerihal);
+      if (chosen.formType === "SPKRT_2027") {
+        setPerihal(buildSpkrtPerihal(spkrtForm));
+        if (!narrativeEditedManually) {
+          setReportContent(buildSpkrtLhpNarrative(spkrtForm));
+        }
+      } else {
+        setPerihal(chosen.defaultPerihal);
+      }
     }
   }
 
@@ -206,27 +325,75 @@ export function LhpEditor({
     return d.photo;
   }
 
+  async function handleProcessedPhoto(processed: ExtractedPhotoPayload) {
+    if (processed.gpsDiagnostic) {
+      setPhotoDiagnosticNotice(processed.gpsDiagnostic);
+    } else {
+      setPhotoDiagnosticNotice("");
+    }
+
+    if (initialLhp?.id) {
+      setProcessingPhoto(true);
+      setGpsStatusText("Mengunggah foto ke server...");
+      try {
+        const uploaded = await uploadPhotoToServer(
+          initialLhp.id,
+          processed,
+          ""
+        );
+        if (uploaded) {
+          setSavedPhotos((prev) => [...prev, uploaded]);
+        }
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "Gagal mengunggah foto"
+        );
+      } finally {
+        setProcessingPhoto(false);
+        setGpsStatusText("");
+      }
+    } else {
+      setPendingPhotos((prev) => [
+        ...prev,
+        {
+          ...processed,
+          tempId: `${Date.now()}-${Math.random()}`,
+          previewUrl: URL.createObjectURL(processed.file),
+          caption: "",
+        },
+      ]);
+    }
+  }
+
+  /**
+   * Menerima plain File[] (SUDAH disalin dari FileList sebelum input di-reset!)
+   * agar tidak pernah kosong saat menunggu await getLiveBrowserGps() di HP!
+   */
   async function handleFilesSelected(
-    files: FileList | null,
+    pickedFiles: File[],
     source: "LIVE_CAMERA" | "UPLOAD"
   ) {
-    if (!files || files.length === 0) return;
+    const validImages = pickedFiles.filter(isImageFile);
+    if (validImages.length === 0) {
+      if (pickedFiles.length > 0) {
+        setError("File yang dipilih harus berupa gambar (JPG/PNG/HEIC/WebP).");
+      }
+      return;
+    }
+
     setProcessingPhoto(true);
     setError("");
+    setPhotoDiagnosticNotice("");
 
     try {
-      let liveGps: {
-        latitude: number;
-        longitude: number;
-        accuracyMeters: number;
-      } | null = null;
+      let liveGps: LiveGpsResult | null = null;
 
       if (source === "LIVE_CAMERA") {
         setGpsStatusText("Mengambil koordinat GPS HP Anda...");
         liveGps = await getLiveBrowserGps();
       }
 
-      for (const rawFile of Array.from(files)) {
+      for (const rawFile of validImages) {
         setGpsStatusText(
           `Membaca metadata EXIF & mengompres ${rawFile.name}...`
         );
@@ -235,6 +402,10 @@ export function LhpEditor({
           source,
           liveGps
         );
+
+        if (processed.gpsDiagnostic) {
+          setPhotoDiagnosticNotice(processed.gpsDiagnostic);
+        }
 
         if (initialLhp?.id) {
           const uploaded = await uploadPhotoToServer(
@@ -258,9 +429,7 @@ export function LhpEditor({
         }
       }
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Gagal memproses foto"
-      );
+      setError(err instanceof Error ? err.message : "Gagal memproses foto");
     } finally {
       setProcessingPhoto(false);
       setGpsStatusText("");
@@ -278,12 +447,117 @@ export function LhpEditor({
     }
   }
 
+  function requestDeleteSavedPhoto(photoId: string) {
+    setConfirmState({
+      open: true,
+      title: "Hapus Foto Dokumentasi?",
+      description:
+        "Foto ini akan dihapus permanen dari LHP beserta data geolokasinya. Yakin ingin menghapus?",
+      confirmLabel: "Ya, Hapus Foto",
+      variant: "danger",
+      onConfirm: () => handleDeleteSavedPhoto(photoId),
+    });
+  }
+
   function handleRemovePendingPhoto(tempId: string) {
     setPendingPhotos((prev) => {
       const target = prev.find((p) => p.tempId === tempId);
       if (target) URL.revokeObjectURL(target.previewUrl);
       return prev.filter((p) => p.tempId !== tempId);
     });
+  }
+
+  function requestRemovePendingPhoto(tempId: string) {
+    setConfirmState({
+      open: true,
+      title: "Hapus Foto dari Daftar?",
+      description:
+        "Foto yang baru Anda ambil/pilih ini akan dibatalkan dan dihapus dari daftar unggahan.",
+      confirmLabel: "Ya, Hapus",
+      variant: "danger",
+      onConfirm: () => handleRemovePendingPhoto(tempId),
+    });
+  }
+
+  function requestRemovePendingBankPhoto(bankId: string) {
+    setConfirmState({
+      open: true,
+      title: "Lepas Foto Bank Foto dari LHP Ini?",
+      description:
+        "Foto tidak jadi dilampirkan ke LHP ini, namun tetap tersimpan aman di Bank Foto Lapangan Anda.",
+      confirmLabel: "Ya, Lepas",
+      variant: "warning",
+      onConfirm: () => {
+        setPendingBankPhotos((prev) => prev.filter((b) => b.id !== bankId));
+      },
+    });
+  }
+
+  async function handleConfirmPickFromBank() {
+    if (bankModalSelectedIds.length === 0) return;
+    setError("");
+
+    if (initialLhp?.id) {
+      setAttachingBank(true);
+      try {
+        const res = await fetch(`/api/lhps/${initialLhp.id}/photos/from-bank`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fieldPhotoIds: bankModalSelectedIds }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setError(data.error || "Gagal melampirkan foto dari Bank Foto");
+          return;
+        }
+        setSavedPhotos((prev) => [...prev, ...(data.photos || [])]);
+        setBankPhotos((prev) =>
+          prev.map((b) =>
+            bankModalSelectedIds.includes(b.id)
+              ? { ...b, usedInLhpId: initialLhp.id }
+              : b
+          )
+        );
+        setBankModalOpen(false);
+        setBankModalSelectedIds([]);
+      } finally {
+        setAttachingBank(false);
+      }
+    } else {
+      const picked = bankPhotos.filter((b) =>
+        bankModalSelectedIds.includes(b.id)
+      );
+      setPendingBankPhotos((prev) => {
+        const existingIds = new Set(prev.map((x) => x.id));
+        return [...prev, ...picked.filter((p) => !existingIds.has(p.id))];
+      });
+      setBankModalOpen(false);
+      setBankModalSelectedIds([]);
+    }
+  }
+
+  function requestFinalizeLhp() {
+    setConfirmState({
+      open: true,
+      title:
+        status === "FINAL" ? "Perbarui LHP Final?" : "Simpan & Finalisasi LHP?",
+      description:
+        "Pastikan tanggal tugas, tujuan, narasi laporan, dan foto dokumentasi sudah benar. Anda tetap bisa mengeditnya kembali nanti bila diperlukan.",
+      confirmLabel: status === "FINAL" ? "Ya, Perbarui" : "Ya, Finalisasi",
+      variant: "primary",
+      onConfirm: () => handleSubmit("FINAL"),
+    });
+  }
+
+  async function runConfirmedAction() {
+    if (!confirmState) return;
+    setConfirmLoading(true);
+    try {
+      await confirmState.onConfirm();
+    } finally {
+      setConfirmLoading(false);
+      setConfirmState(null);
+    }
   }
 
   async function handleSubmit(targetStatus: "DRAFT" | "FINAL") {
@@ -317,6 +591,7 @@ export function LhpEditor({
             destination,
             perihal,
             reportContent,
+            formData: isSpkrtForm ? spkrtForm : null,
             status: targetStatus,
           }),
         });
@@ -328,9 +603,18 @@ export function LhpEditor({
         }
         lhpId = data.lhp.id;
 
-        // Upload semua foto yang dijepret/dipilih sebelumnya
         for (const pending of pendingPhotos) {
           await uploadPhotoToServer(lhpId!, pending, pending.caption);
+        }
+
+        if (pendingBankPhotos.length > 0) {
+          await fetch(`/api/lhps/${lhpId!}/photos/from-bank`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              fieldPhotoIds: pendingBankPhotos.map((b) => b.id),
+            }),
+          });
         }
 
         router.push(`/lhp/${lhpId}`);
@@ -346,6 +630,7 @@ export function LhpEditor({
             destination,
             perihal,
             reportContent,
+            formData: isSpkrtForm ? spkrtForm : null,
             status: targetStatus,
           }),
         });
@@ -374,6 +659,177 @@ export function LhpEditor({
 
   return (
     <div className="space-y-6 max-w-4xl">
+      {/* Reusable Confirm Dialog */}
+      <ConfirmDialog
+        open={Boolean(confirmState?.open)}
+        title={confirmState?.title || ""}
+        description={confirmState?.description || ""}
+        confirmLabel={confirmState?.confirmLabel}
+        variant={confirmState?.variant}
+        loading={confirmLoading}
+        onConfirm={runConfirmedAction}
+        onCancel={() => setConfirmState(null)}
+      />
+
+      {/* Bank Foto Picker Modal */}
+      {bankModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-[2px] p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-2xl max-h-[85vh] rounded-2xl bg-white shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <Images className="w-4 h-4 text-sky-700" />
+                  Pilih dari Bank Foto Lapangan
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Pilih satu atau beberapa foto yang sudah Anda jepret di
+                  lapangan (beserta bukti GPS aslinya).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setBankModalOpen(false);
+                  setBankModalSelectedIds([]);
+                }}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 overflow-y-auto flex-1">
+              {bankPhotos.length === 0 ? (
+                <div className="py-12 text-center space-y-2">
+                  <Images className="w-9 h-9 text-slate-300 mx-auto" />
+                  <p className="text-sm font-semibold text-slate-700">
+                    Belum ada foto di Bank Foto Lapangan
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Buka menu Bank Foto atau tombol Jepret Bukti di Beranda saat
+                    Anda di lokasi kegiatan.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  {bankPhotos.map((bp) => {
+                    const checked = bankModalSelectedIds.includes(bp.id);
+                    return (
+                      <button
+                        key={bp.id}
+                        type="button"
+                        onClick={() =>
+                          setBankModalSelectedIds((prev) =>
+                            prev.includes(bp.id)
+                              ? prev.filter((x) => x !== bp.id)
+                              : [...prev, bp.id]
+                          )
+                        }
+                        className={`text-left rounded-xl border-2 overflow-hidden transition cursor-pointer ${
+                          checked
+                            ? "border-sky-600 ring-2 ring-sky-200 bg-sky-50/40"
+                            : "border-slate-200 hover:border-slate-300 bg-white"
+                        }`}
+                      >
+                        <div className="relative h-32 bg-slate-200">
+                          <img
+                            src={bp.imageUrl}
+                            alt="Bank Foto"
+                            className="w-full h-full object-cover"
+                          />
+                          <div
+                            className={`absolute top-2 left-2 w-5 h-5 rounded-md border-2 flex items-center justify-center ${
+                              checked
+                                ? "bg-sky-600 border-sky-600 text-white"
+                                : "bg-white/90 border-slate-300 text-transparent"
+                            }`}
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </div>
+                          {bp.latitude !== null && bp.longitude !== null && (
+                            <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">
+                              GPS OK
+                            </span>
+                          )}
+                        </div>
+                        <div className="p-2 space-y-0.5">
+                          <div className="text-[11px] font-bold text-slate-800 truncate">
+                            {formatIndonesianDateTime(bp.capturedAt)}
+                          </div>
+                          <div className="text-[10px] text-slate-500 truncate">
+                            {bp.usedInLhpId
+                              ? "Sudah pernah dipakai"
+                              : "Belum dipakai"}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-600">
+                {bankModalSelectedIds.length} foto dipilih
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBankModalOpen(false);
+                    setBankModalSelectedIds([]);
+                  }}
+                  className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={bankModalSelectedIds.length === 0 || attachingBank}
+                  onClick={handleConfirmPickFromBank}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                >
+                  {attachingBank && (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  )}
+                  Lampirkan {bankModalSelectedIds.length > 0 ? `(${bankModalSelectedIds.length})` : ""}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* In-App Live Camera Modal with Real-Time GPS Lock */}
+      <LiveCameraModal
+        open={cameraModalOpen}
+        onClose={() => setCameraModalOpen(false)}
+        onCaptured={(payload) => handleProcessedPhoto(payload)}
+        onFallbackNativeCamera={() => nativeCameraInputRef.current?.click()}
+      />
+
+      {/* Hidden Native Camera Fallback Input */}
+      <input
+        ref={nativeCameraInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        disabled={processingPhoto}
+        onChange={(e) => {
+          const picked = Array.from(e.target.files || []);
+          e.target.value = "";
+          if (picked.length > 0) {
+            handleFilesSelected(picked, "LIVE_CAMERA");
+          }
+        }}
+      />
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -394,21 +850,67 @@ export function LhpEditor({
         </div>
 
         {isEditing && initialLhp && (
-          <div className="flex items-center gap-2">
-            <a
-              href={`/api/lhps/${initialLhp.id}/docx`}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-50 border border-sky-200 hover:bg-sky-100 text-sky-800 text-xs font-bold transition"
-            >
-              <Download className="w-4 h-4" />
-              Unduh DOCX
-            </a>
-            <a
-              href={`/api/lhps/${initialLhp.id}/pdf`}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-800 text-xs font-bold transition"
-            >
-              <Download className="w-4 h-4" />
-              Unduh PDF
-            </a>
+          <div className="flex flex-wrap items-center gap-2">
+            {isSpkrtForm ? (
+              <>
+                <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 shadow-xs">
+                  <span className="text-[11px] font-bold text-slate-500 pr-1">
+                    LHP Saja:
+                  </span>
+                  <a
+                    href={`/api/lhps/${initialLhp.id}/docx?mode=lhp`}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 text-xs font-bold transition"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    DOCX
+                  </a>
+                  <a
+                    href={`/api/lhps/${initialLhp.id}/pdf?mode=lhp`}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-800 text-xs font-bold transition"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    PDF
+                  </a>
+                </div>
+
+                <div className="flex items-center gap-1.5 bg-sky-50 border border-sky-200 rounded-xl px-2.5 py-1.5 shadow-xs">
+                  <span className="text-[11px] font-bold text-sky-900 pr-1">
+                    Form + LHP (3 Hal):
+                  </span>
+                  <a
+                    href={`/api/lhps/${initialLhp.id}/docx?mode=full`}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold transition"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    DOCX
+                  </a>
+                  <a
+                    href={`/api/lhps/${initialLhp.id}/pdf?mode=full`}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    PDF
+                  </a>
+                </div>
+              </>
+            ) : (
+              <>
+                <a
+                  href={`/api/lhps/${initialLhp.id}/docx`}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-50 border border-sky-200 hover:bg-sky-100 text-sky-800 text-xs font-bold transition"
+                >
+                  <Download className="w-4 h-4" />
+                  Unduh DOCX
+                </a>
+                <a
+                  href={`/api/lhps/${initialLhp.id}/pdf`}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-800 text-xs font-bold transition"
+                >
+                  <Download className="w-4 h-4" />
+                  Unduh PDF
+                </a>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -476,13 +978,15 @@ export function LhpEditor({
               className={`w-full rounded-xl border px-3.5 py-2.5 text-sm disabled:bg-slate-100 focus:outline-none focus:ring-2 ${
                 dateWarning && !dateWarning.allowed
                   ? "border-red-400 bg-red-50 focus:ring-red-500"
-                  : "border-slate-300 focus:ring-sky-600"
+                  : dateWarning?.warnings && dateWarning.warnings.length > 0
+                    ? "border-amber-400 bg-amber-50/60 focus:ring-amber-500"
+                    : "border-slate-300 focus:ring-sky-600"
               }`}
             />
           </div>
         </div>
 
-        {/* Live Calendar Conflict Warning */}
+        {/* Hard block ONLY for duplicate LHP on same day */}
         {dateWarning && !dateWarning.allowed && (
           <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 flex items-start gap-2.5 text-xs text-rose-800">
             <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
@@ -501,9 +1005,38 @@ export function LhpEditor({
           </div>
         )}
 
+        {/* Soft Warning from Admin Calendar Markers (Does NOT block LHP creation) */}
+        {dateWarning &&
+          dateWarning.allowed &&
+          dateWarning.warnings &&
+          dateWarning.warnings.length > 0 && (
+            <div className="rounded-xl bg-amber-50 border border-amber-300 p-3.5 space-y-2 text-xs text-amber-950">
+              <div className="flex items-center gap-2 font-bold text-amber-900">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
+                Peringatan Agenda Tanggal Ini (Tetap Bisa Membuat LHP)
+              </div>
+              <ul className="space-y-1 pl-6 list-disc">
+                {dateWarning.warnings.map((w) => (
+                  <li key={w.id}>{w.message}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+        {/* Kuesioner Khusus SPKRT 2027 (otomatis mengisi Tujuan, Perihal, dan Narasi LHP) */}
+        {isSpkrtForm && (
+          <SpkrtFormSection
+            value={spkrtForm}
+            onChange={handleSpkrtFormChange}
+            readOnly={readOnly}
+            narrativeEditedManually={narrativeEditedManually}
+            onResetNarrativeToAuto={handleResetNarrativeToAuto}
+          />
+        )}
+
         <div>
           <label className="block text-xs font-bold text-slate-700 mb-1.5">
-            Tujuan *
+            Tujuan * {isSpkrtForm && <span className="font-normal text-sky-700">(Otomatis dari P.3 Kecamatan, bisa diedit)</span>}
           </label>
           <input
             type="text"
@@ -517,7 +1050,7 @@ export function LhpEditor({
 
         <div>
           <label className="block text-xs font-bold text-slate-700 mb-1.5">
-            Perihal *
+            Perihal * {isSpkrtForm && <span className="font-normal text-sky-700">(Otomatis dari P.14 Jenis Pengawasan)</span>}
           </label>
           <input
             type="text"
@@ -531,13 +1064,16 @@ export function LhpEditor({
 
         <div>
           <label className="block text-xs font-bold text-slate-700 mb-1.5">
-            Laporan Kegiatan
+            Laporan Kegiatan {isSpkrtForm && <span className="font-normal text-sky-700">(Terisi otomatis dari Form SPKRT — tetap bisa dirapikan manual)</span>}
           </label>
           <textarea
-            rows={7}
+            rows={isSpkrtForm ? 10 : 7}
             value={reportContent}
             disabled={readOnly}
-            onChange={(e) => setReportContent(e.target.value)}
+            onChange={(e) => {
+              setReportContent(e.target.value);
+              if (isSpkrtForm) setNarrativeEditedManually(true);
+            }}
             placeholder="Ceritakan kronologi kegiatan lapangan Anda di sini. Jika sedang di lapangan, Anda bisa mengisi poin singkat dulu, simpan sebagai Draft, lalu lengkapi di laptop..."
             className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm leading-relaxed disabled:bg-slate-100 focus:ring-2 focus:ring-sky-600 focus:outline-none"
           />
@@ -551,42 +1087,55 @@ export function LhpEditor({
             Foto Dokumentasi &amp; Geolokasi
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Gunakan <strong>Ambil Foto Langsung</strong> saat di lokasi untuk
-            mengunci koordinat GPS HP secara otomatis. Foto akan dikompres
-            otomatis setelah metadata EXIF dibaca.
+            Gunakan <strong>Ambil Foto Langsung</strong> saat di lokasi agar
+            koordinat GPS HP langsung terkunci secara real-time. Untuk upload
+            foto lama di HP Android, pilih lewat <strong>File Manager / DCIM</strong>{" "}
+            agar data GPS EXIF tidak terhapus oleh Galeri Android.
           </p>
         </div>
 
         {!readOnly && (
-          <div className="grid sm:grid-cols-2 gap-3">
-            <label className="flex items-center justify-center gap-2.5 px-4 py-3.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold cursor-pointer shadow-xs transition">
-              <Camera className="w-5 h-5" />
-              <span>Ambil Foto Langsung (Kamera + GPS)</span>
-              <input
-                type="file"
-                accept="image/*"
-                capture="environment"
-                className="hidden"
-                disabled={processingPhoto}
-                onChange={(e) => {
-                  handleFilesSelected(e.target.files, "LIVE_CAMERA");
-                  e.target.value = "";
-                }}
-              />
-            </label>
+          <div className="grid sm:grid-cols-3 gap-3">
+            <button
+              type="button"
+              disabled={processingPhoto}
+              onClick={() => setCameraModalOpen(true)}
+              className="flex items-center justify-center gap-2 px-4 py-3.5 rounded-xl bg-sky-700 hover:bg-sky-800 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold cursor-pointer shadow-xs transition"
+            >
+              <Camera className="w-4 h-4 shrink-0" />
+              <span>Kamera Langsung + GPS</span>
+            </button>
 
-            <label className="flex items-center justify-center gap-2.5 px-4 py-3.5 rounded-xl border-2 border-dashed border-slate-300 hover:border-sky-500 hover:bg-sky-50/50 text-slate-700 text-sm font-semibold cursor-pointer transition">
-              <ImagePlus className="w-5 h-5 text-sky-700" />
-              <span>Upload dari Galeri / File (Auto-EXIF)</span>
+            <button
+              type="button"
+              disabled={processingPhoto}
+              onClick={() => setBankModalOpen(true)}
+              className="flex items-center justify-center gap-2 px-4 py-3.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-900 text-xs sm:text-sm font-semibold cursor-pointer transition"
+            >
+              <Images className="w-4 h-4 text-emerald-700 shrink-0" />
+              <span>
+                Pilih dari Bank Foto
+                {bankPhotos.filter((b) => !b.usedInLhpId).length > 0
+                  ? ` (${bankPhotos.filter((b) => !b.usedInLhpId).length})`
+                  : ""}
+              </span>
+            </button>
+
+            {/* Tanpa "image/*" agar Chrome Android 13/14+ membuka File Manager */}
+            <label className="flex items-center justify-center gap-2 px-4 py-3.5 rounded-xl border-2 border-dashed border-slate-300 hover:border-sky-500 hover:bg-sky-50/50 text-slate-700 text-xs sm:text-sm font-semibold cursor-pointer transition">
+              <ImagePlus className="w-4 h-4 text-sky-700 shrink-0" />
+              <span>Upload File (PC/Galeri)</span>
               <input
                 type="file"
-                accept="image/*"
                 multiple
                 className="hidden"
                 disabled={processingPhoto}
                 onChange={(e) => {
-                  handleFilesSelected(e.target.files, "UPLOAD");
+                  const picked = Array.from(e.target.files || []);
                   e.target.value = "";
+                  if (picked.length > 0) {
+                    handleFilesSelected(picked, "UPLOAD");
+                  }
                 }}
               />
             </label>
@@ -595,13 +1144,22 @@ export function LhpEditor({
 
         {processingPhoto && (
           <div className="flex items-center gap-2 text-xs font-medium text-sky-700 bg-sky-50 border border-sky-200 rounded-xl px-3.5 py-2.5">
-            <Loader2 className="w-4 h-4 animate-spin" />
+            <Loader2 className="w-4 h-4 animate-spin shrink-0" />
             {gpsStatusText || "Memproses foto..."}
           </div>
         )}
 
-        {/* Saved Photos Grid */}
-        {(savedPhotos.length > 0 || pendingPhotos.length > 0) && (
+        {photoDiagnosticNotice && (
+          <div className="flex items-start gap-2 text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
+            <Info className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+            <span>{photoDiagnosticNotice}</span>
+          </div>
+        )}
+
+        {/* Saved & Pending Photos Grid */}
+        {(savedPhotos.length > 0 ||
+          pendingPhotos.length > 0 ||
+          pendingBankPhotos.length > 0) && (
           <div className="grid sm:grid-cols-2 gap-4 pt-2">
             {savedPhotos.map((photo) => (
               <div
@@ -617,7 +1175,7 @@ export function LhpEditor({
                   {!readOnly && (
                     <button
                       type="button"
-                      onClick={() => handleDeleteSavedPhoto(photo.id)}
+                      onClick={() => requestDeleteSavedPhoto(photo.id)}
                       className="absolute top-2 right-2 p-1.5 rounded-lg bg-slate-900/75 hover:bg-red-600 text-white cursor-pointer"
                       title="Hapus foto"
                     >
@@ -666,6 +1224,45 @@ export function LhpEditor({
               </div>
             ))}
 
+            {pendingBankPhotos.map((bp) => (
+              <div
+                key={bp.id}
+                className="rounded-xl border-2 border-emerald-300 overflow-hidden bg-emerald-50/40 flex flex-col"
+              >
+                <div className="relative h-48 bg-slate-200">
+                  <img
+                    src={bp.imageUrl}
+                    alt="Foto dari Bank Foto"
+                    className="w-full h-full object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => requestRemovePendingBankPhoto(bp.id)}
+                    className="absolute top-2 right-2 p-1.5 rounded-lg bg-slate-900/75 hover:bg-red-600 text-white cursor-pointer"
+                    title="Lepas dari LHP ini"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                  <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-emerald-700 text-white text-[10px] font-bold">
+                    Dari Bank Foto Lapangan
+                  </span>
+                </div>
+                <div className="p-3 space-y-1 text-xs">
+                  <div className="font-semibold text-emerald-900">
+                    {bp.latitude !== null && bp.longitude !== null
+                      ? `GPS Terkunci (${bp.latitude.toFixed(5)}, ${bp.longitude.toFixed(5)})`
+                      : "Tanpa Metadata GPS"}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Waktu jepret: {formatIndonesianDateTime(bp.capturedAt)}
+                  </div>
+                  <div className="text-[11px] text-emerald-700 font-medium">
+                    Akan langsung dilampirkan saat Anda klik Simpan.
+                  </div>
+                </div>
+              </div>
+            ))}
+
             {pendingPhotos.map((p) => (
               <div
                 key={p.tempId}
@@ -679,8 +1276,9 @@ export function LhpEditor({
                   />
                   <button
                     type="button"
-                    onClick={() => handleRemovePendingPhoto(p.tempId)}
+                    onClick={() => requestRemovePendingPhoto(p.tempId)}
                     className="absolute top-2 right-2 p-1.5 rounded-lg bg-slate-900/75 hover:bg-red-600 text-white cursor-pointer"
+                    title="Hapus foto"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -690,11 +1288,15 @@ export function LhpEditor({
                 </div>
                 <div className="p-3 space-y-1 text-xs">
                   <div className="font-semibold text-sky-900">
-                    {p.latitude !== null
-                      ? `GPS Terdeteksi (${p.latitude.toFixed(5)}, ${p.longitude?.toFixed(5)})`
+                    {p.latitude !== null && p.longitude !== null
+                      ? `GPS Terdeteksi (${p.latitude.toFixed(5)}, ${p.longitude.toFixed(5)})`
                       : "Tanpa Metadata GPS (tetap bisa diunggah)"}
                   </div>
                   <div className="text-[11px] text-slate-500">
+                    Waktu: {formatIndonesianDateTime(p.capturedAt)}
+                    {p.exifDevice ? ` · ${p.exifDevice}` : ""}
+                  </div>
+                  <div className="text-[11px] text-sky-700 font-medium">
                     Siap diunggah saat Anda klik Simpan.
                   </div>
                 </div>
@@ -724,7 +1326,7 @@ export function LhpEditor({
           <button
             type="button"
             disabled={saving || (dateWarning !== null && !dateWarning.allowed)}
-            onClick={() => handleSubmit("FINAL")}
+            onClick={requestFinalizeLhp}
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-sky-700 hover:bg-sky-800 disabled:opacity-50 text-white text-sm font-semibold shadow-sm cursor-pointer"
           >
             {saving ? (

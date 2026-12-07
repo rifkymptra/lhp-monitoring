@@ -1,21 +1,30 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  AlertTriangle,
   CalendarDays,
+  Camera,
   CheckCircle2,
   Clock,
   Download,
   FilePlus2,
   FileText,
+  Images,
   Loader2,
   MapPin,
   Pencil,
   Trash2,
-  AlertTriangle,
 } from "lucide-react";
 import { formatIndonesianDate } from "@/lib/utils";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { LiveCameraModal } from "@/components/LiveCameraModal";
+import {
+  getLiveBrowserGps,
+  processPhotoBeforeUpload,
+  type ExtractedPhotoPayload,
+} from "@/lib/photo-client";
 
 interface LhpPhotoItem {
   id: string;
@@ -29,6 +38,7 @@ interface LhpItem {
   teamCode: string;
   teamName: string;
   teamColor: string;
+  teamFormType?: string;
   taskDate: string;
   destination: string;
   perihal: string;
@@ -37,20 +47,40 @@ interface LhpItem {
 }
 
 export default function DashboardPage() {
+  const nativeCameraRef = useRef<HTMLInputElement | null>(null);
   const [lhps, setLhps] = useState<LhpItem[]>([]);
+  const [unusedBankPhotos, setUnusedBankPhotos] = useState(0);
   const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState<"ALL" | "DRAFT" | "FINAL">(
     "ALL"
   );
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmDeleteItem, setConfirmDeleteItem] = useState<LhpItem | null>(
+    null
+  );
 
-  async function loadLhps() {
+  // Quick 5-second field capture directly from Dashboard
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [savingQuickPhoto, setSavingQuickPhoto] = useState(false);
+  const [quickNotice, setQuickNotice] = useState("");
+
+  async function loadData() {
     setLoading(true);
     try {
-      const res = await fetch("/api/lhps");
-      if (res.ok) {
-        const data = await res.json();
+      const [lhpRes, bankRes] = await Promise.all([
+        fetch("/api/lhps"),
+        fetch("/api/field-photos"),
+      ]);
+      if (lhpRes.ok) {
+        const data = await lhpRes.json();
         setLhps(data.lhps || []);
+      }
+      if (bankRes.ok) {
+        const bData = await bankRes.json();
+        const unused = (bData.photos || []).filter(
+          (p: { usedInLhpId: string | null }) => !p.usedInLhpId
+        ).length;
+        setUnusedBankPhotos(unused);
       }
     } finally {
       setLoading(false);
@@ -58,13 +88,43 @@ export default function DashboardPage() {
   }
 
   useEffect(() => {
-    loadLhps();
+    loadData();
   }, []);
 
-  async function handleDelete(id: string) {
-    if (!confirm("Hapus LHP ini? Tanggal tugas tersebut akan kembali kosong.")) {
-      return;
+  async function handleQuickCaptureSave(payload: ExtractedPhotoPayload) {
+    setSavingQuickPhoto(true);
+    setQuickNotice("");
+    try {
+      const fd = new FormData();
+      fd.append("file", payload.file);
+      if (payload.latitude !== null) fd.append("latitude", String(payload.latitude));
+      if (payload.longitude !== null)
+        fd.append("longitude", String(payload.longitude));
+      if (payload.accuracyMeters !== null)
+        fd.append("accuracyMeters", String(payload.accuracyMeters));
+      if (payload.capturedAt) fd.append("capturedAt", payload.capturedAt);
+      if (payload.exifDevice) fd.append("exifDevice", payload.exifDevice);
+
+      const res = await fetch("/api/field-photos", {
+        method: "POST",
+        body: fd,
+      });
+      if (res.ok) {
+        setUnusedBankPhotos((n) => n + 1);
+        setQuickNotice(
+          payload.latitude !== null
+            ? `Bukti foto + GPS (${payload.latitude.toFixed(5)}, ${payload.longitude?.toFixed(5)}) tersimpan ke Bank Foto! Anda bisa melengkapi LHP-nya nanti kapan saja.`
+            : "Foto tersimpan ke Bank Foto Lapangan!"
+        );
+      }
+    } finally {
+      setSavingQuickPhoto(false);
     }
+  }
+
+  async function executeDelete() {
+    if (!confirmDeleteItem) return;
+    const id = confirmDeleteItem.id;
     setDeletingId(id);
     try {
       const res = await fetch(`/api/lhps/${id}`, { method: "DELETE" });
@@ -73,6 +133,7 @@ export default function DashboardPage() {
       }
     } finally {
       setDeletingId(null);
+      setConfirmDeleteItem(null);
     }
   }
 
@@ -111,6 +172,109 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
+      <LiveCameraModal
+        open={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        onCaptured={(payload) => handleQuickCaptureSave(payload)}
+        onFallbackNativeCamera={() => nativeCameraRef.current?.click()}
+      />
+
+      <input
+        ref={nativeCameraRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={async (e) => {
+          const picked = Array.from(e.target.files || []);
+          e.target.value = "";
+          if (picked.length > 0) {
+            const liveGps = await getLiveBrowserGps();
+            const processed = await processPhotoBeforeUpload(
+              picked[0],
+              "LIVE_CAMERA",
+              liveGps
+            );
+            await handleQuickCaptureSave(processed);
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteItem)}
+        title="Hapus Laporan Hasil Perjalanan?"
+        description={
+          confirmDeleteItem
+            ? `LHP "${confirmDeleteItem.destination}" (${formatIndonesianDate(confirmDeleteItem.taskDate)}) beserta seluruh foto dokumentasinya akan dihapus permanen. Tanggal tersebut akan kembali kosong.`
+            : ""
+        }
+        confirmLabel="Ya, Hapus LHP"
+        variant="danger"
+        loading={Boolean(deletingId)}
+        onConfirm={executeDelete}
+        onCancel={() => setConfirmDeleteItem(null)}
+      />
+
+      {/* Quick Field Capture Banner (5 Detik di Lapangan!) */}
+      <div className="rounded-2xl bg-gradient-to-r from-sky-800 via-sky-700 to-blue-700 p-5 text-white shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider bg-white/15 px-2.5 py-0.5 rounded-full text-sky-100">
+            <MapPin className="w-3 h-3" /> Mode Lapangan Cepat
+          </div>
+          <h2 className="text-lg font-bold leading-snug">
+            Sedang di Lokasi? Jepret Foto Dulu, Bikin LHP Pas Santai!
+          </h2>
+          <p className="text-xs text-sky-100/90 max-w-xl">
+            Foto + koordinat GPS real-time langsung tersimpan aman di{" "}
+            <strong>Bank Foto Lapangan</strong> akun Anda. Nanti tinggal pilih
+            fotonya saat membuat LHP di HP maupun laptop.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            disabled={savingQuickPhoto}
+            onClick={() => setCameraOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-sky-50 text-sky-900 text-sm font-bold shadow cursor-pointer transition"
+          >
+            {savingQuickPhoto ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Camera className="w-4 h-4 text-sky-700" />
+            )}
+            {savingQuickPhoto ? "Menyimpan..." : "Jepret Bukti Sekarang"}
+          </button>
+          <Link
+            href="/photos"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-sky-900/50 hover:bg-sky-900/70 border border-white/20 text-white text-xs font-semibold transition"
+          >
+            <Images className="w-4 h-4" />
+            Bank Foto
+            {unusedBankPhotos > 0 && (
+              <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-amber-400 text-slate-900 text-[11px] font-extrabold">
+                {unusedBankPhotos}
+              </span>
+            )}
+          </Link>
+        </div>
+      </div>
+
+      {quickNotice && (
+        <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{quickNotice}</span>
+          </div>
+          <Link
+            href="/photos"
+            className="text-xs font-bold underline shrink-0 text-emerald-900"
+          >
+            Lihat Bank Foto →
+          </Link>
+        </div>
+      )}
+
       {/* Header & Quick Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -118,7 +282,7 @@ export default function DashboardPage() {
             Laporan Hasil Perjalanan Saya
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Buat LHP langsung dari lapangan atau lengkapi draft Anda kapan saja.
+            Riwayat LHP tersimpan di akun Anda — siap unduh DOCX &amp; PDF.
           </p>
         </div>
         <div className="flex items-center gap-2.5">
@@ -250,21 +414,31 @@ export default function DashboardPage() {
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <a
-                  href={`/api/lhps/${item.id}/docx`}
+                  href={`/api/lhps/${item.id}/docx?mode=lhp`}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-sky-50 hover:border-sky-300 text-xs font-semibold text-slate-700 transition"
-                  title="Unduh Word (.docx)"
+                  title="Unduh LHP Saja (.docx)"
                 >
                   <Download className="w-3.5 h-3.5 text-sky-700" />
-                  DOCX
+                  LHP DOCX
                 </a>
                 <a
-                  href={`/api/lhps/${item.id}/pdf`}
+                  href={`/api/lhps/${item.id}/pdf?mode=lhp`}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-rose-50 hover:border-rose-300 text-xs font-semibold text-slate-700 transition"
-                  title="Unduh PDF"
+                  title="Unduh LHP Saja (.pdf)"
                 >
                   <Download className="w-3.5 h-3.5 text-rose-600" />
-                  PDF
+                  LHP PDF
                 </a>
+                {item.teamFormType === "SPKRT_2027" && (
+                  <a
+                    href={`/api/lhps/${item.id}/docx?mode=full`}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-xs font-bold text-sky-800 transition"
+                    title="Unduh Form Pengawasan + LHP (3 Halaman .docx)"
+                  >
+                    <Download className="w-3.5 h-3.5 text-sky-700" />
+                    Form+LHP
+                  </a>
+                )}
                 <Link
                   href={`/lhp/${item.id}`}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition"
@@ -273,7 +447,7 @@ export default function DashboardPage() {
                   Edit
                 </Link>
                 <button
-                  onClick={() => handleDelete(item.id)}
+                  onClick={() => setConfirmDeleteItem(item)}
                   disabled={deletingId === item.id}
                   className="p-2 rounded-xl border border-slate-200 text-slate-400 hover:text-red-600 hover:bg-red-50 hover:border-red-200 transition cursor-pointer"
                   title="Hapus LHP"

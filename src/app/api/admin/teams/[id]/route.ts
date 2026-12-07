@@ -10,6 +10,7 @@ const updateTeamSchema = z.object({
   defaultPerihal: z.string().trim().min(3).optional(),
   description: z.string().trim().nullable().optional(),
   color: z.string().trim().optional(),
+  formType: z.enum(["STANDARD", "SPKRT_2027"]).optional(),
   isActive: z.boolean().optional(),
   members: z
     .array(
@@ -48,6 +49,8 @@ export async function PATCH(
     if (parsed.data.description !== undefined)
       updateData.description = parsed.data.description || null;
     if (parsed.data.color !== undefined) updateData.color = parsed.data.color;
+    if (parsed.data.formType !== undefined)
+      updateData.formType = parsed.data.formType;
     if (parsed.data.isActive !== undefined)
       updateData.isActive = parsed.data.isActive;
 

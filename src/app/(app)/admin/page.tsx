@@ -1,19 +1,26 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  CalendarOff,
+  AlertTriangle,
+  Briefcase,
+  Building2,
   Check,
+  Crown,
   Download,
+  KeyRound,
   Loader2,
   Plus,
+  Save,
+  Search,
   Trash2,
   Upload,
-  Users,
-  Briefcase,
+  UserCheck,
   UserPlus,
-  KeyRound,
+  Users,
+  X,
 } from "lucide-react";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 
 interface AdminUser {
   id: string;
@@ -38,6 +45,7 @@ interface AdminTeam {
   defaultPerihal: string;
   description: string | null;
   color: string;
+  formType?: string;
   isActive: boolean;
   members: Array<{
     userId: string;
@@ -58,18 +66,27 @@ interface AdminBlock {
   teamName: string | null;
   teamCode: string | null;
   targetUserName: string | null;
+  targetUsers?: Array<{ id: string; name: string; username: string }>;
 }
 
 export default function AdminPage() {
-  const [tab, setTab] = useState<"users" | "teams" | "blocks">("users");
+  const [tab, setTab] = useState<"users" | "teams" | "blocks" | "settings">(
+    "users"
+  );
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [teams, setTeams] = useState<AdminTeam[]>([]);
   const [blocks, setBlocks] = useState<AdminBlock[]>([]);
+  const [officeHead, setOfficeHead] = useState({
+    headOfficeTitle: "Kepala BPS Kabupaten Garut",
+    headOfficeName: "Sidik Edi Sutopo, S.Si., M.Stat.",
+    headOfficeNip: "19770526 199912 1 001",
+  });
+  const [savingSettings, setSavingSettings] = useState(false);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
-  // Form tambah pegawai
+  // --- Form tambah pegawai ---
   const [newUser, setNewUser] = useState({
     username: "",
     password: "",
@@ -81,8 +98,10 @@ export default function AdminPage() {
   const [selectedUserTeams, setSelectedUserTeams] = useState<
     Record<string, "NONE" | "MEMBER" | "LEADER">
   >({});
+  const [submittingUser, setSubmittingUser] = useState(false);
+  const submittingUserRef = useRef(false);
 
-  // Import CSV/Excel
+  // --- Import CSV/Excel ---
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<{
     total: number;
@@ -91,21 +110,29 @@ export default function AdminPage() {
     errors: Array<{ row: number; username: string; message: string }>;
   } | null>(null);
 
-  // Form tambah tim
+  // --- Form tambah tim ---
   const [newTeam, setNewTeam] = useState({
     code: "",
     name: "",
     defaultPerihal: "",
     color: "#0284c7",
+    formType: "STANDARD" as "STANDARD" | "SPKRT_2027",
   });
+  const [submittingTeam, setSubmittingTeam] = useState(false);
+  const submittingTeamRef = useRef(false);
 
-  // Form edit anggota tim
+  // --- Efficient Team Member Editor (untuk 40+ pegawai) ---
   const [editingTeamId, setEditingTeamId] = useState<string | null>(null);
   const [teamMemberDraft, setTeamMemberDraft] = useState<
     Record<string, "NONE" | "MEMBER" | "LEADER">
   >({});
+  const [memberSearch, setMemberSearch] = useState("");
+  const [memberFilter, setMemberFilter] = useState<
+    "ALL" | "SELECTED" | "LEADER" | "UNSELECTED"
+  >("ALL");
+  const [savingMembers, setSavingMembers] = useState(false);
 
-  // Form tambah blokir kalender
+  // --- Form penandaan kalender (warning) + multi-select pegawai + anti double submit ---
   const [newBlock, setNewBlock] = useState({
     title: "",
     reason: "",
@@ -114,20 +141,52 @@ export default function AdminPage() {
     scope: "GLOBAL" as "GLOBAL" | "TEAM" | "USER",
     blockType: "FULL_BLOCK" as "FULL_BLOCK" | "TEAM_ONLY",
     teamId: "",
-    targetUserId: "",
   });
+  const [selectedBlockUserIds, setSelectedBlockUserIds] = useState<string[]>(
+    []
+  );
+  const [blockUserSearch, setBlockUserSearch] = useState("");
+  const [submittingBlock, setSubmittingBlock] = useState(false);
+  const submittingBlockRef = useRef(false);
+
+  // Reusable confirm dialog state
+  const [confirmState, setConfirmState] = useState<{
+    open: boolean;
+    title: string;
+    description: string;
+    confirmLabel: string;
+    variant: "danger" | "warning" | "primary";
+    onConfirm: () => Promise<void> | void;
+  } | null>(null);
+  const [confirmLoading, setConfirmLoading] = useState(false);
+
+  async function runConfirmedAction() {
+    if (!confirmState) return;
+    setConfirmLoading(true);
+    try {
+      await confirmState.onConfirm();
+    } finally {
+      setConfirmLoading(false);
+      setConfirmState(null);
+    }
+  }
 
   async function refreshAll() {
     setLoading(true);
     try {
-      const [uRes, tRes, bRes] = await Promise.all([
+      const [uRes, tRes, bRes, sRes] = await Promise.all([
         fetch("/api/admin/users"),
         fetch("/api/admin/teams"),
         fetch("/api/admin/blocks"),
+        fetch("/api/admin/settings"),
       ]);
       if (uRes.ok) setUsers((await uRes.json()).users || []);
       if (tRes.ok) setTeams((await tRes.json()).teams || []);
       if (bRes.ok) setBlocks((await bRes.json()).blocks || []);
+      if (sRes.ok) {
+        const sd = await sRes.json();
+        if (sd.settings) setOfficeHead(sd.settings);
+      }
     } finally {
       setLoading(false);
     }
@@ -146,35 +205,44 @@ export default function AdminPage() {
   // --- USERS ---
   async function handleCreateUser(e: React.FormEvent) {
     e.preventDefault();
+    if (submittingUserRef.current) return;
+    submittingUserRef.current = true;
+    setSubmittingUser(true);
     setError("");
-    const teamAssignments = Object.entries(selectedUserTeams)
-      .filter(([, role]) => role !== "NONE")
-      .map(([teamId, teamRole]) => ({
-        teamId,
-        teamRole: teamRole as "LEADER" | "MEMBER",
-      }));
 
-    const res = await fetch("/api/admin/users", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...newUser, teamAssignments }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error || "Gagal menambah pegawai");
-      return;
+    try {
+      const teamAssignments = Object.entries(selectedUserTeams)
+        .filter(([, role]) => role !== "NONE")
+        .map(([teamId, teamRole]) => ({
+          teamId,
+          teamRole: teamRole as "LEADER" | "MEMBER",
+        }));
+
+      const res = await fetch("/api/admin/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...newUser, teamAssignments }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Gagal menambah pegawai");
+        return;
+      }
+      setNewUser({
+        username: "",
+        password: "",
+        name: "",
+        nip: "",
+        jabatan: "",
+        role: "PEGAWAI",
+      });
+      setSelectedUserTeams({});
+      flash(`Pegawai ${data.user.name} berhasil ditambahkan.`);
+      refreshAll();
+    } finally {
+      submittingUserRef.current = false;
+      setSubmittingUser(false);
     }
-    setNewUser({
-      username: "",
-      password: "",
-      name: "",
-      nip: "",
-      jabatan: "",
-      role: "PEGAWAI",
-    });
-    setSelectedUserTeams({});
-    flash(`Pegawai ${data.user.name} berhasil ditambahkan.`);
-    refreshAll();
   }
 
   async function handleResetPassword(u: AdminUser) {
@@ -193,16 +261,26 @@ export default function AdminPage() {
     if (res.ok) flash(`Password @${u.username} berhasil direset.`);
   }
 
-  async function handleDeleteUser(u: AdminUser) {
-    if (!confirm(`Hapus akun ${u.name} (@${u.username})?`)) return;
-    const res = await fetch(`/api/admin/users/${u.id}`, { method: "DELETE" });
-    if (res.ok) {
-      flash(`Akun @${u.username} dihapus.`);
-      refreshAll();
-    } else {
-      const d = await res.json();
-      setError(d.error || "Gagal menghapus akun");
-    }
+  function requestDeleteUser(u: AdminUser) {
+    setConfirmState({
+      open: true,
+      title: `Hapus Akun ${u.name}?`,
+      description: `Akun @${u.username} beserta seluruh data LHP milik pegawai ini akan dihapus permanen. Yakin ingin menghapus?`,
+      confirmLabel: "Ya, Hapus Akun",
+      variant: "danger",
+      onConfirm: async () => {
+        const res = await fetch(`/api/admin/users/${u.id}`, {
+          method: "DELETE",
+        });
+        if (res.ok) {
+          flash(`Akun @${u.username} dihapus.`);
+          refreshAll();
+        } else {
+          const d = await res.json();
+          setError(d.error || "Gagal menghapus akun");
+        }
+      },
+    });
   }
 
   async function handleImportFile(file: File) {
@@ -247,20 +325,71 @@ export default function AdminPage() {
   // --- TEAMS ---
   async function handleCreateTeam(e: React.FormEvent) {
     e.preventDefault();
+    if (submittingTeamRef.current) return;
+    submittingTeamRef.current = true;
+    setSubmittingTeam(true);
     setError("");
-    const res = await fetch("/api/admin/teams", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(newTeam),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error || "Gagal membuat tim");
-      return;
+
+    try {
+      const res = await fetch("/api/admin/teams", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(newTeam),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Gagal membuat tim");
+        return;
+      }
+      setNewTeam({
+        code: "",
+        name: "",
+        defaultPerihal: "",
+        color: "#0284c7",
+        formType: "STANDARD",
+      });
+      flash(`Tim ${data.team.code} berhasil dibuat.`);
+      refreshAll();
+    } finally {
+      submittingTeamRef.current = false;
+      setSubmittingTeam(false);
     }
-    setNewTeam({ code: "", name: "", defaultPerihal: "", color: "#0284c7" });
-    flash(`Tim ${data.team.code} berhasil dibuat.`);
-    refreshAll();
+  }
+
+  async function handleChangeTeamFormType(
+    teamId: string,
+    formType: "STANDARD" | "SPKRT_2027"
+  ) {
+    const res = await fetch(`/api/admin/teams/${teamId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ formType }),
+    });
+    if (res.ok) {
+      flash("Tipe form tim berhasil diperbarui.");
+      refreshAll();
+    }
+  }
+
+  async function handleSaveSettings(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingSettings(true);
+    setError("");
+    try {
+      const res = await fetch("/api/admin/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(officeHead),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Gagal menyimpan pengaturan");
+        return;
+      }
+      flash("Pengaturan Kepala BPS berhasil disimpan.");
+    } finally {
+      setSavingSettings(false);
+    }
   }
 
   function openTeamMemberEditor(t: AdminTeam) {
@@ -269,77 +398,218 @@ export default function AdminPage() {
       map[m.userId] = m.teamRole;
     }
     setTeamMemberDraft(map);
+    setMemberSearch("");
+    setMemberFilter("ALL");
     setEditingTeamId(t.id);
   }
 
-  async function saveTeamMembers(teamId: string) {
-    const members = Object.entries(teamMemberDraft)
-      .filter(([, r]) => r !== "NONE")
-      .map(([userId, teamRole]) => ({
-        userId,
-        teamRole: teamRole as "LEADER" | "MEMBER",
-      }));
-
-    const res = await fetch(`/api/admin/teams/${teamId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ members }),
+  const filteredUsersForTeamEditor = useMemo(() => {
+    const q = memberSearch.trim().toLowerCase();
+    return users.filter((u) => {
+      const role = teamMemberDraft[u.id] || "NONE";
+      if (memberFilter === "SELECTED" && role === "NONE") return false;
+      if (memberFilter === "LEADER" && role !== "LEADER") return false;
+      if (memberFilter === "UNSELECTED" && role !== "NONE") return false;
+      if (!q) return true;
+      return (
+        u.name.toLowerCase().includes(q) ||
+        u.username.toLowerCase().includes(q) ||
+        (u.nip && u.nip.toLowerCase().includes(q)) ||
+        (u.jabatan && u.jabatan.toLowerCase().includes(q))
+      );
     });
-    if (res.ok) {
-      setEditingTeamId(null);
-      flash("Daftar anggota & Ketua Tim berhasil diperbarui.");
-      refreshAll();
+  }, [users, teamMemberDraft, memberSearch, memberFilter]);
+
+  function toggleMemberInTeam(userId: string) {
+    setTeamMemberDraft((prev) => {
+      const cur = prev[userId] || "NONE";
+      return {
+        ...prev,
+        [userId]: cur === "NONE" ? "MEMBER" : "NONE",
+      };
+    });
+  }
+
+  function toggleLeaderInTeam(userId: string) {
+    setTeamMemberDraft((prev) => {
+      const cur = prev[userId] || "NONE";
+      return {
+        ...prev,
+        [userId]: cur === "LEADER" ? "MEMBER" : "LEADER",
+      };
+    });
+  }
+
+  function selectAllUsersAsMembers(onlyFiltered: boolean) {
+    const targetList = onlyFiltered ? filteredUsersForTeamEditor : users;
+    setTeamMemberDraft((prev) => {
+      const next = { ...prev };
+      for (const u of targetList) {
+        // Pertahankan LEADER jika sudah jadi Ketua Tim, sisanya jadi MEMBER
+        if (next[u.id] !== "LEADER") {
+          next[u.id] = "MEMBER";
+        }
+      }
+      return next;
+    });
+  }
+
+  function requestClearAllTeamMembers() {
+    setConfirmState({
+      open: true,
+      title: "Kosongkan Semua Anggota Tim?",
+      description:
+        "Seluruh centang anggota dan Ketua Tim di editor ini akan dibersihkan. Perubahan baru berlaku setelah Anda klik Simpan.",
+      confirmLabel: "Ya, Kosongkan",
+      variant: "warning",
+      onConfirm: () => {
+        setTeamMemberDraft({});
+      },
+    });
+  }
+
+  async function saveTeamMembers(teamId: string) {
+    if (savingMembers) return;
+    setSavingMembers(true);
+    try {
+      const members = Object.entries(teamMemberDraft)
+        .filter(([, r]) => r !== "NONE")
+        .map(([userId, teamRole]) => ({
+          userId,
+          teamRole: teamRole as "LEADER" | "MEMBER",
+        }));
+
+      const res = await fetch(`/api/admin/teams/${teamId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ members }),
+      });
+      if (res.ok) {
+        setEditingTeamId(null);
+        flash(
+          `Daftar anggota & Ketua Tim berhasil disimpan (${members.length} pegawai).`
+        );
+        refreshAll();
+      }
+    } finally {
+      setSavingMembers(false);
     }
   }
 
-  // --- BLOCKS ---
+  // --- CALENDAR WARNINGS / BLOCKS ---
+  const filteredUsersForBlock = useMemo(() => {
+    const q = blockUserSearch.trim().toLowerCase();
+    if (!q) return users;
+    return users.filter(
+      (u) =>
+        u.name.toLowerCase().includes(q) ||
+        u.username.toLowerCase().includes(q)
+    );
+  }, [users, blockUserSearch]);
+
+  function toggleBlockUser(userId: string) {
+    setSelectedBlockUserIds((prev) =>
+      prev.includes(userId)
+        ? prev.filter((id) => id !== userId)
+        : [...prev, userId]
+    );
+  }
+
   async function handleCreateBlock(e: React.FormEvent) {
     e.preventDefault();
-    setError("");
-    const res = await fetch("/api/admin/blocks", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...newBlock,
-        endDate: newBlock.endDate || newBlock.startDate,
-        teamId: newBlock.teamId || null,
-        targetUserId: newBlock.targetUserId || null,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error || "Gagal menambahkan blokir tanggal");
+    // Synchronous ref lock mencegah double submit secepat apa pun kliknya
+    if (submittingBlockRef.current) return;
+
+    if (newBlock.scope === "USER" && selectedBlockUserIds.length === 0) {
+      setError("Pilih minimal 1 pegawai untuk penandaan Per Pegawai.");
       return;
     }
-    setNewBlock({
-      title: "",
-      reason: "",
-      startDate: "",
-      endDate: "",
-      scope: "GLOBAL",
-      blockType: "FULL_BLOCK",
-      teamId: "",
-      targetUserId: "",
-    });
-    flash("Blokir tanggal berhasil disimpan.");
-    refreshAll();
-  }
 
-  async function handleDeleteBlock(id: string) {
-    const res = await fetch(`/api/admin/blocks/${id}`, { method: "DELETE" });
-    if (res.ok) {
-      flash("Blokir tanggal dihapus.");
-      refreshAll();
+    submittingBlockRef.current = true;
+    setSubmittingBlock(true);
+    setError("");
+
+    try {
+      const res = await fetch("/api/admin/blocks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...newBlock,
+          endDate: newBlock.endDate || newBlock.startDate,
+          teamId: newBlock.teamId || null,
+          targetUserIds:
+            newBlock.scope === "USER" ? selectedBlockUserIds : [],
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Gagal menyimpan penandaan tanggal");
+        return;
+      }
+      setNewBlock({
+        title: "",
+        reason: "",
+        startDate: "",
+        endDate: "",
+        scope: "GLOBAL",
+        blockType: "FULL_BLOCK",
+        teamId: "",
+      });
+      setSelectedBlockUserIds([]);
+      setBlockUserSearch("");
+      flash("Penandaan / peringatan tanggal berhasil disimpan.");
+      await refreshAll();
+    } finally {
+      submittingBlockRef.current = false;
+      setSubmittingBlock(false);
     }
   }
+
+  function requestDeleteBlock(b: AdminBlock) {
+    setConfirmState({
+      open: true,
+      title: "Hapus Penandaan Tanggal?",
+      description: `Peringatan agenda "${b.title}" (${b.startDate === b.endDate ? b.startDate : `${b.startDate} s.d. ${b.endDate}`}) akan dihapus dari kalender pegawai.`,
+      confirmLabel: "Ya, Hapus",
+      variant: "danger",
+      onConfirm: async () => {
+        const res = await fetch(`/api/admin/blocks/${b.id}`, {
+          method: "DELETE",
+        });
+        if (res.ok) {
+          flash("Penandaan tanggal dihapus.");
+          refreshAll();
+        }
+      },
+    });
+  }
+
+  // Hitung statistik draft editor tim
+  const draftMemberCount = Object.values(teamMemberDraft).filter(
+    (r) => r === "MEMBER"
+  ).length;
+  const draftLeaderCount = Object.values(teamMemberDraft).filter(
+    (r) => r === "LEADER"
+  ).length;
 
   return (
     <div className="space-y-6">
+      <ConfirmDialog
+        open={Boolean(confirmState?.open)}
+        title={confirmState?.title || ""}
+        description={confirmState?.description || ""}
+        confirmLabel={confirmState?.confirmLabel}
+        variant={confirmState?.variant}
+        loading={confirmLoading}
+        onConfirm={runConfirmedAction}
+        onCancel={() => setConfirmState(null)}
+      />
+
       <div>
         <h1 className="text-2xl font-bold text-slate-900">Panel Admin</h1>
         <p className="text-sm text-slate-500 mt-0.5">
-          Kelola akun pegawai, import massal CSV/Excel, tim kegiatan, dan kunci
-          tanggal kalender.
+          Kelola akun pegawai, import massal CSV/Excel, tim kegiatan, dan
+          penandaan peringatan kalender.
         </p>
       </div>
 
@@ -354,8 +624,13 @@ export default function AdminPage() {
           },
           {
             id: "blocks",
-            label: `Blokir Kalender (${blocks.length})`,
-            icon: CalendarOff,
+            label: `Penandaan Kalender (${blocks.length})`,
+            icon: AlertTriangle,
+          },
+          {
+            id: "settings",
+            label: "Pengaturan Instansi",
+            icon: Building2,
           },
         ].map((t) => {
           const Icon = t.icon;
@@ -379,7 +654,7 @@ export default function AdminPage() {
 
       {notice && (
         <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800 flex items-center gap-2">
-          <Check className="w-4 h-4" /> {notice}
+          <Check className="w-4 h-4 shrink-0" /> {notice}
         </div>
       )}
       {error && (
@@ -406,7 +681,8 @@ export default function AdminPage() {
                   Import Massal Pegawai (CSV / Excel)
                 </h2>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  Kolom: <code>username, password, nama, nip, jabatan, role, tim</code>{" "}
+                  Kolom:{" "}
+                  <code>username, password, nama, nip, jabatan, role, tim</code>{" "}
                   (contoh kolom tim: <code>SPKRT:LEADER;SE2026</code>)
                 </p>
               </div>
@@ -575,9 +851,15 @@ export default function AdminPage() {
 
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold cursor-pointer"
+              disabled={submittingUser}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer"
             >
-              <Plus className="w-4 h-4" /> Simpan Pegawai
+              {submittingUser ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Plus className="w-4 h-4" />
+              )}
+              {submittingUser ? "Menyimpan..." : "Simpan Pegawai"}
             </button>
           </form>
 
@@ -648,7 +930,7 @@ export default function AdminPage() {
                           <KeyRound className="w-4 h-4" />
                         </button>
                         <button
-                          onClick={() => handleDeleteUser(u)}
+                          onClick={() => requestDeleteUser(u)}
                           className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-red-600 hover:bg-red-50 cursor-pointer"
                           title="Hapus Akun"
                         >
@@ -664,7 +946,7 @@ export default function AdminPage() {
         </div>
       )}
 
-      {/* TAB 2: TIM & KEGIATAN */}
+      {/* TAB 2: TIM & KEGIATAN (EFFICIENT 40+ MEMBER EDITOR) */}
       {!loading && tab === "teams" && (
         <div className="space-y-6">
           <form
@@ -707,131 +989,340 @@ export default function AdminPage() {
                 <span className="text-xs text-slate-500">Warna Badge</span>
               </div>
             </div>
-            <input
-              type="text"
-              placeholder="Template Perihal Default (mis: Melaksanakan Perjalanan Dinas Pelaksanaan Lapangan SPKRT) *"
-              value={newTeam.defaultPerihal}
-              onChange={(e) =>
-                setNewTeam({ ...newTeam, defaultPerihal: e.target.value })
-              }
-              required
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
+            <div className="grid sm:grid-cols-3 gap-3">
+              <input
+                type="text"
+                placeholder="Template Perihal Default (mis: Melaksanakan Perjalanan Dinas Pelaksanaan Lapangan SPKRT) *"
+                value={newTeam.defaultPerihal}
+                onChange={(e) =>
+                  setNewTeam({ ...newTeam, defaultPerihal: e.target.value })
+                }
+                required
+                className="sm:col-span-2 rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+              <select
+                value={newTeam.formType}
+                onChange={(e) =>
+                  setNewTeam({
+                    ...newTeam,
+                    formType: e.target.value as "STANDARD" | "SPKRT_2027",
+                  })
+                }
+                className="rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+              >
+                <option value="STANDARD">Tipe Form: Standar (Narasi Bebas)</option>
+                <option value="SPKRT_2027">
+                  Tipe Form: Kuesioner SPKRT 2027
+                </option>
+              </select>
+            </div>
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold cursor-pointer"
+              disabled={submittingTeam}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer"
             >
-              <Plus className="w-4 h-4" /> Tambah Tim
+              {submittingTeam ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Plus className="w-4 h-4" />
+              )}
+              {submittingTeam ? "Menyimpan..." : "Tambah Tim"}
             </button>
           </form>
 
           <div className="grid gap-4">
-            {teams.map((t) => (
-              <div
-                key={t.id}
-                className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3"
-              >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="px-2.5 py-0.5 rounded-full text-xs font-bold text-white"
-                        style={{ backgroundColor: t.color }}
-                      >
-                        {t.code}
-                      </span>
-                      <h3 className="font-bold text-slate-900">{t.name}</h3>
-                    </div>
-                    <p className="text-xs text-slate-500 mt-1">
-                      Default Perihal: {t.defaultPerihal}
-                    </p>
-                  </div>
-                  <button
-                    onClick={() =>
-                      editingTeamId === t.id
-                        ? setEditingTeamId(null)
-                        : openTeamMemberEditor(t)
-                    }
-                    className="px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-semibold hover:bg-slate-50 cursor-pointer self-start"
-                  >
-                    {editingTeamId === t.id
-                      ? "Tutup"
-                      : `Atur Anggota & Ketua (${t.members.length})`}
-                  </button>
-                </div>
+            {teams.map((t) => {
+              const leaders = t.members.filter((m) => m.teamRole === "LEADER");
+              const memberCount = t.members.length;
+              const isOpen = editingTeamId === t.id;
 
-                <div className="flex flex-wrap gap-1.5">
-                  {t.members.map((m) => (
-                    <span
-                      key={m.userId}
-                      className={`px-2.5 py-1 rounded-full text-xs font-medium ${
-                        m.teamRole === "LEADER"
-                          ? "bg-sky-700 text-white font-semibold"
-                          : "bg-slate-100 text-slate-700"
-                      }`}
-                    >
-                      {m.userName} {m.teamRole === "LEADER" ? "(Ketua)" : ""}
-                    </span>
-                  ))}
-                </div>
-
-                {editingTeamId === t.id && (
-                  <div className="pt-3 border-t border-slate-100 space-y-3">
-                    <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-2">
-                      {users.map((u) => (
-                        <div
-                          key={u.id}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs"
+              return (
+                <div
+                  key={t.id}
+                  className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className="px-2.5 py-0.5 rounded-full text-xs font-bold text-white"
+                          style={{ backgroundColor: t.color }}
                         >
-                          <span className="font-medium truncate">{u.name}</span>
-                          <select
-                            value={teamMemberDraft[u.id] || "NONE"}
-                            onChange={(e) =>
-                              setTeamMemberDraft({
-                                ...teamMemberDraft,
-                                [u.id]: e.target.value as
-                                  | "NONE"
-                                  | "MEMBER"
-                                  | "LEADER",
-                              })
-                            }
-                            className="rounded-lg border border-slate-300 px-1.5 py-1 text-xs bg-white"
-                          >
-                            <option value="NONE">-</option>
-                            <option value="MEMBER">Anggota</option>
-                            <option value="LEADER">Ketua Tim</option>
-                          </select>
-                        </div>
-                      ))}
+                          {t.code}
+                        </span>
+                        <h3 className="font-bold text-slate-900">{t.name}</h3>
+                        <select
+                          value={t.formType || "STANDARD"}
+                          onChange={(e) =>
+                            handleChangeTeamFormType(
+                              t.id,
+                              e.target.value as "STANDARD" | "SPKRT_2027"
+                            )
+                          }
+                          className="rounded-lg border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-900 cursor-pointer"
+                          title="Tipe Form Pengisian LHP"
+                        >
+                          <option value="STANDARD">Form: Standar</option>
+                          <option value="SPKRT_2027">
+                            Form: Kuesioner SPKRT 2027
+                          </option>
+                        </select>
+                        <span className="text-xs text-slate-500">
+                          ({memberCount} pegawai · {leaders.length} ketua)
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Default Perihal: {t.defaultPerihal}
+                      </p>
                     </div>
                     <button
-                      onClick={() => saveTeamMembers(t.id)}
-                      className="px-4 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-semibold cursor-pointer"
+                      type="button"
+                      onClick={() =>
+                        isOpen
+                          ? setEditingTeamId(null)
+                          : openTeamMemberEditor(t)
+                      }
+                      className={`px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer self-start transition ${
+                        isOpen
+                          ? "bg-slate-900 text-white"
+                          : "border border-slate-300 bg-white hover:bg-slate-50 text-slate-700"
+                      }`}
                     >
-                      Simpan Anggota Tim
+                      {isOpen
+                        ? "Tutup Editor"
+                        : `Kelola Anggota & Ketua (${memberCount})`}
                     </button>
                   </div>
-                )}
-              </div>
-            ))}
+
+                  {/* Preview ringkas anggota */}
+                  {!isOpen && t.members.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {t.members.slice(0, 12).map((m) => (
+                        <span
+                          key={m.userId}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium ${
+                            m.teamRole === "LEADER"
+                              ? "bg-sky-700 text-white font-semibold"
+                              : "bg-slate-100 text-slate-700"
+                          }`}
+                        >
+                          {m.teamRole === "LEADER" && (
+                            <Crown className="w-3 h-3 text-amber-300" />
+                          )}
+                          {m.userName}
+                        </span>
+                      ))}
+                      {t.members.length > 12 && (
+                        <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-200 text-slate-600">
+                          +{t.members.length - 12} pegawai lainnya
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Efficient Bulk Editor untuk 40+ Pegawai */}
+                  {isOpen && (
+                    <div className="pt-4 border-t border-slate-200 space-y-3">
+                      {/* Search + Bulk Actions */}
+                      <div className="flex flex-col md:flex-row gap-2.5 md:items-center justify-between">
+                        <div className="relative flex-1 max-w-sm">
+                          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="text"
+                            value={memberSearch}
+                            onChange={(e) => setMemberSearch(e.target.value)}
+                            placeholder="Cari nama, username, atau NIP..."
+                            className="w-full rounded-xl border border-slate-300 pl-9 pr-3 py-2 text-xs focus:ring-2 focus:ring-sky-600 focus:outline-none"
+                          />
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => selectAllUsersAsMembers(false)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-50 border border-sky-200 text-sky-800 hover:bg-sky-100 text-xs font-semibold cursor-pointer"
+                          >
+                            <UserCheck className="w-3.5 h-3.5" />
+                            Pilih Semua ({users.length})
+                          </button>
+                          {memberSearch.trim() !== "" && (
+                            <button
+                              type="button"
+                              onClick={() => selectAllUsersAsMembers(true)}
+                              className="px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100 text-xs font-semibold cursor-pointer"
+                            >
+                              Pilih Hasil Cari (
+                              {filteredUsersForTeamEditor.length})
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={requestClearAllTeamMembers}
+                            className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-xs font-semibold cursor-pointer"
+                          >
+                            Kosongkan Semua
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Quick Filter Pills */}
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                        {(
+                          [
+                            { id: "ALL", label: `Semua (${users.length})` },
+                            {
+                              id: "SELECTED",
+                              label: `Terpilih (${draftMemberCount + draftLeaderCount})`,
+                            },
+                            {
+                              id: "LEADER",
+                              label: `Ketua Tim (${draftLeaderCount})`,
+                            },
+                            {
+                              id: "UNSELECTED",
+                              label: `Belum Masuk (${users.length - draftMemberCount - draftLeaderCount})`,
+                            },
+                          ] as const
+                        ).map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => setMemberFilter(f.id)}
+                            className={`px-2.5 py-1 rounded-full font-semibold cursor-pointer transition ${
+                              memberFilter === f.id
+                                ? "bg-slate-800 text-white"
+                                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                            }`}
+                          >
+                            {f.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Scrollable 1-Click Checklist */}
+                      <div className="max-h-72 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100 bg-slate-50/40">
+                        {filteredUsersForTeamEditor.length === 0 ? (
+                          <div className="py-8 text-center text-xs text-slate-400">
+                            Tidak ada pegawai yang cocok dengan filter.
+                          </div>
+                        ) : (
+                          filteredUsersForTeamEditor.map((u) => {
+                            const role = teamMemberDraft[u.id] || "NONE";
+                            const selected = role !== "NONE";
+                            const isLeader = role === "LEADER";
+
+                            return (
+                              <div
+                                key={u.id}
+                                className={`flex items-center justify-between gap-3 px-3.5 py-2.5 transition ${
+                                  isLeader
+                                    ? "bg-sky-50/90"
+                                    : selected
+                                      ? "bg-white"
+                                      : "hover:bg-white/80"
+                                }`}
+                              >
+                                <label className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={selected}
+                                    onChange={() => toggleMemberInTeam(u.id)}
+                                    className="w-4 h-4 rounded border-slate-300 text-sky-700 focus:ring-sky-600 cursor-pointer"
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-semibold text-slate-900 truncate">
+                                      {u.name}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 truncate">
+                                      @{u.username}
+                                      {u.jabatan ? ` · ${u.jabatan}` : ""}
+                                    </div>
+                                  </div>
+                                </label>
+
+                                <button
+                                  type="button"
+                                  onClick={() => toggleLeaderInTeam(u.id)}
+                                  title={
+                                    isLeader
+                                      ? "Turunkan ke Anggota Biasa"
+                                      : "Jadikan Ketua Tim (Akses Monitoring)"
+                                  }
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer shrink-0 ${
+                                    isLeader
+                                      ? "bg-amber-500 text-white shadow-xs"
+                                      : "border border-slate-200 bg-white text-slate-500 hover:border-amber-400 hover:text-amber-700"
+                                  }`}
+                                >
+                                  <Crown className="w-3.5 h-3.5" />
+                                  {isLeader ? "Ketua Tim" : "Jadikan Ketua"}
+                                </button>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+
+                      {/* Footer Save Bar */}
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
+                        <div className="text-xs text-slate-600">
+                          Terpilih:{" "}
+                          <strong className="text-slate-900">
+                            {draftMemberCount} Anggota
+                          </strong>{" "}
+                          ·{" "}
+                          <strong className="text-amber-700">
+                            {draftLeaderCount} Ketua Tim
+                          </strong>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={savingMembers}
+                          onClick={() => saveTeamMembers(t.id)}
+                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          {savingMembers ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Check className="w-3.5 h-3.5" />
+                          )}
+                          {savingMembers
+                            ? "Menyimpan..."
+                            : "Simpan Anggota Tim"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
 
-      {/* TAB 3: BLOKIR KALENDER */}
+      {/* TAB 3: PENANDAAN KALENDER (SOFT WARNING + MULTI-SELECT PEGAWAI) */}
       {!loading && tab === "blocks" && (
         <div className="space-y-6">
           <form
             onSubmit={handleCreateBlock}
             className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4"
           >
-            <h2 className="font-bold text-slate-900">
-              Tandai / Blokir Tanggal di Kalender
-            </h2>
+            <div>
+              <h2 className="font-bold text-slate-900">
+                Tandai Tanggal Kegiatan di Kalender (Mode Peringatan)
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Tanggal yang ditandai akan memunculkan{" "}
+                <strong>peringatan (warning)</strong> pada kalender &amp; form
+                LHP pegawai. Pegawai tetap diperbolehkan membuat LHP jika
+                mendapat penugasan khusus di tanggal tersebut.
+              </p>
+            </div>
+
             <div className="grid sm:grid-cols-2 gap-3">
               <input
                 type="text"
-                placeholder="Judul Kegiatan / Alasan Blokir *"
+                placeholder="Judul Kegiatan / Agenda (mis: Rapat Dinas) *"
                 value={newBlock.title}
                 onChange={(e) =>
                   setNewBlock({ ...newBlock, title: e.target.value })
@@ -898,13 +1389,15 @@ export default function AdminPage() {
                 >
                   <option value="GLOBAL">Global (Semua Pegawai)</option>
                   <option value="TEAM">Per Tim Kegiatan</option>
-                  <option value="USER">Per Pegawai Tertentu</option>
+                  <option value="USER">
+                    Per Pegawai Tertentu (Bisa Pilih Banyak)
+                  </option>
                 </select>
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Jenis Aturan
+                  Jenis Peringatan
                 </label>
                 <select
                   value={newBlock.blockType}
@@ -917,17 +1410,17 @@ export default function AdminPage() {
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
                 >
                   <option value="FULL_BLOCK">
-                    Blokir Penuh (Tidak boleh buat LHP sama sekali)
+                    Peringatan Agenda Umum (Warning)
                   </option>
                   <option value="TEAM_ONLY">
-                    Khusus Kegiatan (Hanya boleh buat LHP tim terpilih)
+                    Prioritas Kegiatan Tim Tertentu (Warning)
                   </option>
                 </select>
               </div>
 
               {(newBlock.scope === "TEAM" ||
                 newBlock.blockType === "TEAM_ONLY") && (
-                <div>
+                <div className="sm:col-span-2">
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
                     Pilih Tim / Kegiatan *
                   </label>
@@ -949,93 +1442,260 @@ export default function AdminPage() {
                 </div>
               )}
 
+              {/* Multi-Select Pegawai */}
               {newBlock.scope === "USER" && (
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Pilih Pegawai *
-                  </label>
-                  <select
-                    value={newBlock.targetUserId}
-                    onChange={(e) =>
-                      setNewBlock({ ...newBlock, targetUserId: e.target.value })
-                    }
-                    required
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-                  >
-                    <option value="">-- Pilih Pegawai --</option>
-                    {users.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.name} (@{u.username})
-                      </option>
-                    ))}
-                  </select>
+                <div className="sm:col-span-2 space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-slate-700">
+                      Pilih Pegawai ({selectedBlockUserIds.length} dipilih) *
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedBlockUserIds(
+                            filteredUsersForBlock.map((u) => u.id)
+                          )
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200 text-sky-800 text-[11px] font-semibold hover:bg-sky-100 cursor-pointer"
+                      >
+                        Pilih Semua ({filteredUsersForBlock.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedBlockUserIds([])}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-slate-600 text-[11px] font-semibold hover:bg-slate-100 cursor-pointer"
+                      >
+                        Bersihkan
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Selected Chips */}
+                  {selectedBlockUserIds.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {selectedBlockUserIds.map((uid) => {
+                        const u = users.find((x) => x.id === uid);
+                        if (!u) return null;
+                        return (
+                          <span
+                            key={uid}
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-700 text-white"
+                          >
+                            {u.name}
+                            <button
+                              type="button"
+                              onClick={() => toggleBlockUser(uid)}
+                              className="hover:text-sky-200 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={blockUserSearch}
+                      onChange={(e) => setBlockUserSearch(e.target.value)}
+                      placeholder="Cari nama atau username pegawai..."
+                      className="w-full rounded-lg border border-slate-300 bg-white pl-8 pr-3 py-1.5 text-xs focus:ring-2 focus:ring-sky-600 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="max-h-48 overflow-y-auto grid sm:grid-cols-2 md:grid-cols-3 gap-1.5">
+                    {filteredUsersForBlock.map((u) => {
+                      const checked = selectedBlockUserIds.includes(u.id);
+                      return (
+                        <label
+                          key={u.id}
+                          className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs cursor-pointer transition ${
+                            checked
+                              ? "border-sky-500 bg-sky-50 text-sky-900 font-semibold"
+                              : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleBlockUser(u.id)}
+                            className="rounded border-slate-300 text-sky-700 cursor-pointer"
+                          />
+                          <span className="truncate">{u.name}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>
 
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold cursor-pointer"
+              disabled={submittingBlock}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer"
             >
-              <Plus className="w-4 h-4" /> Simpan Blokir Tanggal
+              {submittingBlock ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Plus className="w-4 h-4" />
+              )}
+              {submittingBlock ? "Menyimpan..." : "Simpan Penandaan Tanggal"}
             </button>
           </form>
 
           <div className="grid gap-3">
             {blocks.length === 0 ? (
               <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
-                Belum ada blokir kalender aktif.
+                Belum ada penandaan kalender aktif.
               </div>
             ) : (
-              blocks.map((b) => (
-                <div
-                  key={b.id}
-                  className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between gap-4"
-                >
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                          b.blockType === "FULL_BLOCK"
-                            ? "bg-rose-100 text-rose-800"
-                            : "bg-amber-100 text-amber-800"
-                        }`}
-                      >
-                        {b.blockType === "FULL_BLOCK"
-                          ? "BLOKIR PENUH"
-                          : `KHUSUS ${b.teamCode || "TIM"}`}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">
-                        {b.scope === "GLOBAL"
-                          ? "Semua Pegawai"
-                          : b.scope === "TEAM"
-                            ? `Tim: ${b.teamCode}`
-                            : `Pegawai: ${b.targetUserName}`}
-                      </span>
-                      <span className="text-xs font-semibold text-slate-600">
-                        {b.startDate === b.endDate
-                          ? b.startDate
-                          : `${b.startDate} s.d. ${b.endDate}`}
-                      </span>
-                    </div>
-                    <div className="font-bold text-slate-900 mt-1">
-                      {b.title}
-                    </div>
-                    {b.reason && (
-                      <div className="text-xs text-slate-500">{b.reason}</div>
-                    )}
-                  </div>
-                  <button
-                    onClick={() => handleDeleteBlock(b.id)}
-                    className="p-2 rounded-xl border border-slate-200 text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+              blocks.map((b) => {
+                const targets = b.targetUsers || [];
+                return (
+                  <div
+                    key={b.id}
+                    className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between gap-4"
                   >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              ))
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
+                          {b.blockType === "TEAM_ONLY"
+                            ? `PRIORITAS ${b.teamCode || "TIM"}`
+                            : "WARNING AGENDA"}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">
+                          {b.scope === "GLOBAL"
+                            ? "Semua Pegawai"
+                            : b.scope === "TEAM"
+                              ? `Tim: ${b.teamCode}`
+                              : targets.length > 0
+                                ? `Pegawai (${targets.length}): ${targets
+                                    .slice(0, 3)
+                                    .map((x) => x.name)
+                                    .join(", ")}${
+                                    targets.length > 3
+                                      ? ` +${targets.length - 3} lainnya`
+                                      : ""
+                                  }`
+                                : `Pegawai: ${b.targetUserName || "-"}`}
+                        </span>
+                        <span className="text-xs font-semibold text-slate-600">
+                          {b.startDate === b.endDate
+                            ? b.startDate
+                            : `${b.startDate} s.d. ${b.endDate}`}
+                        </span>
+                      </div>
+                      <div className="font-bold text-slate-900">{b.title}</div>
+                      {b.reason && (
+                        <div className="text-xs text-slate-500">{b.reason}</div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => requestDeleteBlock(b)}
+                      className="p-2 rounded-xl border border-slate-200 text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer shrink-0"
+                      title="Hapus penandaan"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                );
+              })
             )}
           </div>
         </div>
+      )}
+
+      {/* TAB 4: PENGATURAN INSTANSI (KEPALA BPS) */}
+      {!loading && tab === "settings" && (
+        <form
+          onSubmit={handleSaveSettings}
+          className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs max-w-2xl space-y-4"
+        >
+          <div>
+            <h2 className="font-bold text-slate-900 flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-sky-700" />
+              Pejabat Penanda Tangan (Mengetahui)
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Nama, jabatan, dan NIP ini otomatis ditampilkan pada blok{" "}
+              <strong>Mengetahui</strong> di halaman 2 Form Pengawasan SPKRT
+              2027 (DOCX &amp; PDF).
+            </p>
+          </div>
+
+          <div className="space-y-3">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Jabatan Pimpinan
+              </label>
+              <input
+                type="text"
+                value={officeHead.headOfficeTitle}
+                onChange={(e) =>
+                  setOfficeHead({
+                    ...officeHead,
+                    headOfficeTitle: e.target.value,
+                  })
+                }
+                required
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Nama Lengkap &amp; Gelar Kepala BPS
+              </label>
+              <input
+                type="text"
+                value={officeHead.headOfficeName}
+                onChange={(e) =>
+                  setOfficeHead({
+                    ...officeHead,
+                    headOfficeName: e.target.value,
+                  })
+                }
+                required
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                NIP Kepala BPS
+              </label>
+              <input
+                type="text"
+                value={officeHead.headOfficeNip}
+                onChange={(e) =>
+                  setOfficeHead({
+                    ...officeHead,
+                    headOfficeNip: e.target.value,
+                  })
+                }
+                required
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={savingSettings}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-sky-700 hover:bg-sky-800 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer"
+          >
+            {savingSettings ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Save className="w-4 h-4" />
+            )}
+            Simpan Pengaturan
+          </button>
+        </form>
       )}
     </div>
   );

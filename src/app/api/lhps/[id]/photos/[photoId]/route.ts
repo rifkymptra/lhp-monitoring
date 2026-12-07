@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { lhpPhotos, lhps } from "@/db/schema";
+import { fieldPhotos, lhpPhotos, lhps } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { deleteMediaFile } from "@/lib/storage";
 
@@ -42,7 +42,24 @@ export async function DELETE(
   }
 
   await db.delete(lhpPhotos).where(eq(lhpPhotos.id, photoId));
-  await deleteMediaFile(photo.storagePath);
+
+  // Jangan hapus file fisik jika foto masih tersimpan di Bank Foto Lapangan atau LHP lain
+  const [stillInBank, stillInLhp] = await Promise.all([
+    db
+      .select({ id: fieldPhotos.id })
+      .from(fieldPhotos)
+      .where(eq(fieldPhotos.storagePath, photo.storagePath))
+      .limit(1),
+    db
+      .select({ id: lhpPhotos.id })
+      .from(lhpPhotos)
+      .where(eq(lhpPhotos.storagePath, photo.storagePath))
+      .limit(1),
+  ]);
+
+  if (stillInBank.length === 0 && stillInLhp.length === 0) {
+    await deleteMediaFile(photo.storagePath);
+  }
 
   return NextResponse.json({ ok: true });
 }

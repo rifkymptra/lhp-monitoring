@@ -16,6 +16,7 @@ const createTeamSchema = z.object({
   defaultPerihal: z.string().trim().min(3, "Template perihal wajib diisi"),
   description: z.string().trim().optional().nullable(),
   color: z.string().trim().default("#2563eb"),
+  formType: z.enum(["STANDARD", "SPKRT_2027"]).default("STANDARD"),
 });
 
 export async function GET() {
@@ -88,6 +89,7 @@ export async function POST(req: Request) {
         defaultPerihal: parsed.data.defaultPerihal,
         description: parsed.data.description || null,
         color: parsed.data.color,
+        formType: parsed.data.formType,
         isActive: true,
       })
       .returning();

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { lhpPhotos, lhps, teams, users } from "@/db/schema";
+import { fieldPhotos, lhpPhotos, lhps, teams, users } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import {
   evaluateGpsStatus,
@@ -19,6 +19,7 @@ const updateLhpSchema = z.object({
   destination: z.string().trim().min(2).max(255).optional(),
   perihal: z.string().trim().min(3).optional(),
   reportContent: z.string().optional(),
+  formData: z.record(z.string(), z.unknown()).nullable().optional(),
   status: z.enum(["DRAFT", "FINAL"]).optional(),
 });
 
@@ -35,6 +36,7 @@ async function fetchLhpWithAccessCheck(
       destination: lhps.destination,
       perihal: lhps.perihal,
       reportContent: lhps.reportContent,
+      formData: lhps.formData,
       status: lhps.status,
       createdAt: lhps.createdAt,
       updatedAt: lhps.updatedAt,
@@ -44,6 +46,7 @@ async function fetchLhpWithAccessCheck(
       teamCode: teams.code,
       teamName: teams.name,
       teamColor: teams.color,
+      teamFormType: teams.formType,
     })
     .from(lhps)
     .innerJoin(users, eq(lhps.userId, users.id))
@@ -155,6 +158,7 @@ export async function PATCH(
         ...(d.reportContent !== undefined
           ? { reportContent: d.reportContent }
           : {}),
+        ...(d.formData !== undefined ? { formData: d.formData } : {}),
         ...(d.status !== undefined ? { status: d.status } : {}),
         updatedAt: new Date(),
       })
@@ -224,7 +228,21 @@ export async function DELETE(
   await db.delete(lhps).where(eq(lhps.id, id));
 
   for (const p of photos) {
-    await deleteMediaFile(p.storagePath);
+    const [stillInBank, stillInLhp] = await Promise.all([
+      db
+        .select({ id: fieldPhotos.id })
+        .from(fieldPhotos)
+        .where(eq(fieldPhotos.storagePath, p.storagePath))
+        .limit(1),
+      db
+        .select({ id: lhpPhotos.id })
+        .from(lhpPhotos)
+        .where(eq(lhpPhotos.storagePath, p.storagePath))
+        .limit(1),
+    ]);
+    if (stillInBank.length === 0 && stillInLhp.length === 0) {
+      await deleteMediaFile(p.storagePath);
+    }
   }
 
   return NextResponse.json({ ok: true });

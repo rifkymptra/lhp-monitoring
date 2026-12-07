@@ -9,6 +9,7 @@ import {
   date,
   doublePrecision,
   integer,
+  jsonb,
   uniqueIndex,
   index,
 } from "drizzle-orm/pg-core";
@@ -72,6 +73,7 @@ export const teams = pgTable("teams", {
   defaultPerihal: text("default_perihal").notNull(),
   description: text("description"),
   color: varchar("color", { length: 20 }).default("#2563eb").notNull(),
+  formType: varchar("form_type", { length: 40 }).default("STANDARD").notNull(),
   isActive: boolean("is_active").default(true).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
@@ -115,6 +117,7 @@ export const lhps = pgTable(
     destination: varchar("destination", { length: 255 }).notNull(),
     perihal: text("perihal").notNull(),
     reportContent: text("report_content").default("").notNull(),
+    formData: jsonb("form_data"),
     status: lhpStatusEnum("status").default("DRAFT").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
@@ -155,6 +158,35 @@ export const lhpPhotos = pgTable(
   (table) => [index("lhp_photos_lhp_idx").on(table.lhpId)]
 );
 
+export const fieldPhotos = pgTable(
+  "field_photos",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    imageUrl: text("image_url").notNull(),
+    storagePath: text("storage_path").notNull(),
+    note: varchar("note", { length: 255 }),
+    latitude: doublePrecision("latitude"),
+    longitude: doublePrecision("longitude"),
+    accuracyMeters: doublePrecision("accuracy_meters"),
+    capturedAt: timestamp("captured_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    exifDevice: varchar("exif_device", { length: 150 }),
+    usedInLhpId: uuid("used_in_lhp_id").references(() => lhps.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("field_photos_user_captured_idx").on(table.userId, table.capturedAt),
+  ]
+);
+
 export const calendarBlocks = pgTable(
   "calendar_blocks",
   {
@@ -180,6 +212,34 @@ export const calendarBlocks = pgTable(
     index("calendar_blocks_dates_idx").on(table.startDate, table.endDate),
   ]
 );
+
+export const calendarBlockUsers = pgTable(
+  "calendar_block_users",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    blockId: uuid("block_id")
+      .notNull()
+      .references(() => calendarBlocks.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    uniqueIndex("calendar_block_users_block_user_idx").on(
+      table.blockId,
+      table.userId
+    ),
+    index("calendar_block_users_user_idx").on(table.userId),
+  ]
+);
+
+export const appSettings = pgTable("app_settings", {
+  key: varchar("key", { length: 80 }).primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
 
 // Relations
 export const usersRelations = relations(users, ({ many }) => ({
@@ -224,26 +284,45 @@ export const lhpPhotosRelations = relations(lhpPhotos, ({ one }) => ({
   }),
 }));
 
-export const calendarBlocksRelations = relations(calendarBlocks, ({ one }) => ({
-  team: one(teams, {
-    fields: [calendarBlocks.teamId],
-    references: [teams.id],
-  }),
-  targetUser: one(users, {
-    fields: [calendarBlocks.targetUserId],
-    references: [users.id],
-    relationName: "targetUser",
-  }),
-  createdBy: one(users, {
-    fields: [calendarBlocks.createdById],
-    references: [users.id],
-    relationName: "createdBy",
-  }),
-}));
+export const calendarBlocksRelations = relations(
+  calendarBlocks,
+  ({ one, many }) => ({
+    team: one(teams, {
+      fields: [calendarBlocks.teamId],
+      references: [teams.id],
+    }),
+    targetUser: one(users, {
+      fields: [calendarBlocks.targetUserId],
+      references: [users.id],
+      relationName: "targetUser",
+    }),
+    targetUsers: many(calendarBlockUsers),
+    createdBy: one(users, {
+      fields: [calendarBlocks.createdById],
+      references: [users.id],
+      relationName: "createdBy",
+    }),
+  })
+);
+
+export const calendarBlockUsersRelations = relations(
+  calendarBlockUsers,
+  ({ one }) => ({
+    block: one(calendarBlocks, {
+      fields: [calendarBlockUsers.blockId],
+      references: [calendarBlocks.id],
+    }),
+    user: one(users, {
+      fields: [calendarBlockUsers.userId],
+      references: [users.id],
+    }),
+  })
+);
 
 export type User = typeof users.$inferSelect;
 export type Team = typeof teams.$inferSelect;
 export type TeamMember = typeof teamMembers.$inferSelect;
 export type Lhp = typeof lhps.$inferSelect;
 export type LhpPhoto = typeof lhpPhotos.$inferSelect;
+export type FieldPhoto = typeof fieldPhotos.$inferSelect;
 export type CalendarBlock = typeof calendarBlocks.$inferSelect;

@@ -54,7 +54,7 @@ export async function fetchImageForDocument(
   try {
     let buffer: Buffer;
 
-    if (imageUrl.startsWith("/uploads/")) {
+    if (imageUrl.startsWith("/uploads/") || imageUrl.startsWith("/assets/")) {
       const fullPath = path.join(process.cwd(), "public", imageUrl);
       buffer = await fs.readFile(fullPath);
     } else if (imageUrl.startsWith("http://") || imageUrl.startsWith("https://")) {

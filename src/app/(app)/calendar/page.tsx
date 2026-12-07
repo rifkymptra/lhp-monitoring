@@ -3,13 +3,12 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  AlertTriangle,
   ChevronLeft,
   ChevronRight,
-  FilePlus2,
-  Lock,
-  ShieldAlert,
-  Loader2,
   Download,
+  FilePlus2,
+  Loader2,
 } from "lucide-react";
 import { formatIndonesianDate } from "@/lib/utils";
 
@@ -126,9 +125,6 @@ export default function CalendarPage() {
 
   const selectedLhp = selectedDate ? lhpByDate.get(selectedDate) : undefined;
   const selectedBlocks = selectedDate ? getBlocksForDate(selectedDate) : [];
-  const selectedFullBlock = selectedBlocks.find(
-    (b) => b.blockType === "FULL_BLOCK"
-  );
   const selectedTeamOnlyBlock = selectedBlocks.find(
     (b) => b.blockType === "TEAM_ONLY"
   );
@@ -141,8 +137,9 @@ export default function CalendarPage() {
             Kalender Perjalanan Dinas
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Aturan 1 hari maksimal 1 LHP. Klik tanggal kosong untuk langsung
-            membuat LHP.
+            Aturan 1 hari maksimal 1 LHP. Tanggal bertanda kuning memiliki
+            peringatan agenda dari Admin (tetap bisa buat LHP jika ada penugasan
+            khusus).
           </p>
         </div>
 
@@ -174,16 +171,12 @@ export default function CalendarPage() {
           Sudah ada LHP Anda (terkunci 1/hari)
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="w-3 h-3 rounded-sm bg-rose-500" />
-          Diblokir Penuh Admin
-        </span>
-        <span className="flex items-center gap-1.5">
           <span className="w-3 h-3 rounded-sm bg-amber-400" />
-          Khusus Kegiatan Tertentu
+          Peringatan Agenda Admin (tetap boleh buat LHP)
         </span>
         <span className="flex items-center gap-1.5">
           <span className="w-3 h-3 rounded-sm bg-white border border-slate-300" />
-          Tersedia
+          Kosong / Tersedia
         </span>
       </div>
 
@@ -218,12 +211,7 @@ export default function CalendarPage() {
 
               const lhp = lhpByDate.get(cell.dateStr);
               const dayBlocks = getBlocksForDate(cell.dateStr);
-              const hasFullBlock = dayBlocks.some(
-                (b) => b.blockType === "FULL_BLOCK"
-              );
-              const teamOnly = dayBlocks.find(
-                (b) => b.blockType === "TEAM_ONLY"
-              );
+              const hasWarning = dayBlocks.length > 0;
               const isSelected = selectedDate === cell.dateStr;
 
               return (
@@ -234,21 +222,19 @@ export default function CalendarPage() {
                   className={`min-h-[84px] sm:min-h-[104px] p-1.5 sm:p-2 text-left border-b border-r border-slate-100 flex flex-col justify-between transition cursor-pointer ${
                     isSelected
                       ? "ring-2 ring-inset ring-sky-600 bg-sky-50/40"
-                      : hasFullBlock
-                        ? "bg-rose-50/70 hover:bg-rose-50"
-                        : lhp
-                          ? "bg-sky-50/60 hover:bg-sky-50"
-                          : teamOnly
-                            ? "bg-amber-50/60 hover:bg-amber-50"
-                            : "hover:bg-slate-50"
+                      : lhp
+                        ? "bg-sky-50/60 hover:bg-sky-50"
+                        : hasWarning
+                          ? "bg-amber-50/70 hover:bg-amber-50"
+                          : "hover:bg-slate-50"
                   }`}
                 >
                   <span
                     className={`text-xs sm:text-sm font-bold ${
-                      hasFullBlock
-                        ? "text-rose-700"
-                        : lhp
-                          ? "text-sky-800"
+                      lhp
+                        ? "text-sky-800"
+                        : hasWarning
+                          ? "text-amber-800"
                           : "text-slate-700"
                     }`}
                   >
@@ -265,18 +251,18 @@ export default function CalendarPage() {
                         {lhp.teamCode}
                       </div>
                     )}
-                    {hasFullBlock && (
-                      <div className="text-[10px] font-semibold bg-rose-600 text-white px-1.5 py-0.5 rounded flex items-center gap-0.5 truncate">
-                        <Lock className="w-2.5 h-2.5 shrink-0" />
+                    {hasWarning && (
+                      <div
+                        className="text-[10px] font-semibold bg-amber-500 text-white px-1.5 py-0.5 rounded flex items-center gap-0.5 truncate"
+                        title={dayBlocks.map((b) => b.title).join(", ")}
+                      >
+                        <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
                         <span className="truncate">
-                          {dayBlocks.find((b) => b.blockType === "FULL_BLOCK")
-                            ?.title || "Diblokir"}
+                          {dayBlocks[0].title}
+                          {dayBlocks.length > 1
+                            ? ` (+${dayBlocks.length - 1})`
+                            : ""}
                         </span>
-                      </div>
-                    )}
-                    {!hasFullBlock && teamOnly && (
-                      <div className="text-[10px] font-semibold bg-amber-500 text-white px-1.5 py-0.5 rounded truncate">
-                        Khusus {teamOnly.teamCode || "Tim"}
                       </div>
                     )}
                   </div>
@@ -300,7 +286,7 @@ export default function CalendarPage() {
               </h2>
             </div>
 
-            {!selectedLhp && !selectedFullBlock && (
+            {!selectedLhp && (
               <Link
                 href={`/lhp/new?date=${selectedDate}${selectedTeamOnlyBlock?.teamId ? `&teamId=${selectedTeamOnlyBlock.teamId}` : ""}`}
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold self-start"
@@ -345,24 +331,23 @@ export default function CalendarPage() {
           {selectedBlocks.map((b) => (
             <div
               key={b.id}
-              className={`rounded-xl p-4 border flex items-start gap-3 ${
-                b.blockType === "FULL_BLOCK"
-                  ? "bg-rose-50 border-rose-200 text-rose-900"
-                  : "bg-amber-50 border-amber-200 text-amber-900"
-              }`}
+              className="rounded-xl p-4 border bg-amber-50 border-amber-200 text-amber-950 flex items-start gap-3"
             >
-              <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5" />
+              <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5 text-amber-600" />
               <div className="text-sm">
                 <div className="font-bold">
-                  {b.blockType === "FULL_BLOCK"
-                    ? `Diblokir Admin: ${b.title}`
-                    : `Khusus Kegiatan ${b.teamName || ""}: ${b.title}`}
+                  Peringatan Agenda:{" "}
+                  {b.blockType === "TEAM_ONLY" && b.teamName
+                    ? `${b.title} (Prioritas ${b.teamName})`
+                    : b.title}
                 </div>
                 {b.reason && (
-                  <p className="text-xs mt-0.5 opacity-90">{b.reason}</p>
+                  <p className="text-xs mt-0.5 text-amber-900">{b.reason}</p>
                 )}
-                <p className="text-[11px] mt-1 opacity-75">
-                  Scope: {b.scope} ({b.startDate} s.d. {b.endDate})
+                <p className="text-[11px] mt-1 text-amber-700">
+                  Scope: {b.scope} ({b.startDate} s.d. {b.endDate}) · Bersifat
+                  peringatan — Anda tetap diperbolehkan membuat LHP jika
+                  mendapat penugasan khusus.
                 </p>
               </div>
             </div>

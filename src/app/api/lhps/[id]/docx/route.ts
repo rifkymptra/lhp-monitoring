@@ -4,9 +4,11 @@ import { db } from "@/db";
 import { lhpPhotos, lhps, teams, users } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { generateLhpDocxBuffer } from "@/lib/lhp-docx";
+import { getOfficeHeadSettings } from "@/lib/settings";
+import type { Spkrt2027FormData } from "@/lib/spkrt-form";
 
 export async function GET(
-  _req: Request,
+  req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   const currentUser = await getCurrentUser();
@@ -15,6 +17,9 @@ export async function GET(
   }
 
   const { id } = await context.params;
+  const { searchParams } = new URL(req.url);
+  const mode = searchParams.get("mode") === "full" ? "full" : "lhp";
+
   const [row] = await db
     .select({
       id: lhps.id,
@@ -24,11 +29,13 @@ export async function GET(
       destination: lhps.destination,
       perihal: lhps.perihal,
       reportContent: lhps.reportContent,
+      formData: lhps.formData,
       userName: users.name,
       userNip: users.nip,
       signatureUrl: users.signatureUrl,
       teamCode: teams.code,
       teamName: teams.name,
+      teamFormType: teams.formType,
     })
     .from(lhps)
     .innerJoin(users, eq(lhps.userId, users.id))
@@ -50,14 +57,17 @@ export async function GET(
     return NextResponse.json({ error: "Akses ditolak" }, { status: 403 });
   }
 
-  const photos = await db
-    .select({
-      imageUrl: lhpPhotos.imageUrl,
-      caption: lhpPhotos.caption,
-    })
-    .from(lhpPhotos)
-    .where(eq(lhpPhotos.lhpId, id))
-    .orderBy(asc(lhpPhotos.sortOrder), asc(lhpPhotos.createdAt));
+  const [photos, officeHead] = await Promise.all([
+    db
+      .select({
+        imageUrl: lhpPhotos.imageUrl,
+        caption: lhpPhotos.caption,
+      })
+      .from(lhpPhotos)
+      .where(eq(lhpPhotos.lhpId, id))
+      .orderBy(asc(lhpPhotos.sortOrder), asc(lhpPhotos.createdAt)),
+    getOfficeHeadSettings(),
+  ]);
 
   const buffer = await generateLhpDocxBuffer({
     id: row.id,
@@ -68,11 +78,16 @@ export async function GET(
     userName: row.userName,
     userNip: row.userNip,
     teamName: row.teamName,
+    teamFormType: row.teamFormType,
+    formData: (row.formData as Spkrt2027FormData | null) || null,
+    officeHead,
+    mode,
     signatureUrl: row.signatureUrl,
     photos,
   });
 
-  const safeName = `LHP_${row.teamCode}_${row.taskDate}_${row.userName.replace(/[^a-zA-Z0-9]+/g, "_")}.docx`;
+  const prefix = mode === "full" ? "FORM_DAN_LHP" : "LHP";
+  const safeName = `${prefix}_${row.teamCode}_${row.taskDate}_${row.userName.replace(/[^a-zA-Z0-9]+/g, "_")}.docx`;
 
   return new NextResponse(new Uint8Array(buffer), {
     status: 200,

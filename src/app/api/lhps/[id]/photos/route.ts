@@ -79,11 +79,21 @@ export async function POST(
       }
     }
 
+    const isNullIsland =
+      latitude !== null &&
+      longitude !== null &&
+      Math.abs(latitude) < 0.0001 &&
+      Math.abs(longitude) < 0.0001;
+
     const validLat =
-      latitude !== null && !Number.isNaN(latitude) && Math.abs(latitude) <= 90
+      !isNullIsland &&
+      latitude !== null &&
+      !Number.isNaN(latitude) &&
+      Math.abs(latitude) <= 90
         ? latitude
         : null;
     const validLng =
+      !isNullIsland &&
       longitude !== null &&
       !Number.isNaN(longitude) &&
       Math.abs(longitude) <= 180

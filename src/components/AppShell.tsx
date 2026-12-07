@@ -1,11 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   CalendarDays,
   Compass,
   FilePlus2,
+  Images,
   LayoutDashboard,
   LogOut,
   MapPin,
@@ -14,6 +16,7 @@ import {
 } from "lucide-react";
 import type { CurrentUser } from "@/lib/auth";
 import { cn } from "@/lib/utils";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 
 export function AppShell({
   user,
@@ -24,11 +27,14 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   const navItems = [
     { href: "/dashboard", label: "Beranda", icon: LayoutDashboard },
-    { href: "/calendar", label: "Kalender", icon: CalendarDays },
+    { href: "/photos", label: "Bank Foto", icon: Images },
     { href: "/lhp/new", label: "Buat LHP", icon: FilePlus2 },
+    { href: "/calendar", label: "Kalender", icon: CalendarDays },
     ...(user.canMonitor
       ? [{ href: "/monitoring", label: "Monitoring", icon: MapPin }]
       : []),
@@ -38,14 +44,42 @@ export function AppShell({
     { href: "/profile", label: "Profil", icon: UserCircle2 },
   ];
 
+  // 5 tab utama paling sering dipakai di HP (Profil & Admin juga bisa diakses dari top bar HP)
+  const mobileBottomItems = [
+    navItems[0], // Beranda
+    navItems[1], // Bank Foto
+    navItems[2], // Buat LHP
+    navItems[3], // Kalender
+    user.canMonitor
+      ? navItems[4] // Monitoring
+      : navItems[navItems.length - 1], // Profil
+  ];
+
   async function handleLogout() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
-    router.refresh();
+    setLoggingOut(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+      router.push("/login");
+      router.refresh();
+    } finally {
+      setLoggingOut(false);
+      setLogoutConfirmOpen(false);
+    }
   }
 
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-slate-50">
+      <ConfirmDialog
+        open={logoutConfirmOpen}
+        title="Keluar dari SIPANDU?"
+        description="Anda akan keluar dari sesi akun saat ini dan perlu login kembali untuk melanjutkan."
+        confirmLabel="Ya, Keluar"
+        variant="warning"
+        loading={loggingOut}
+        onConfirm={handleLogout}
+        onCancel={() => setLogoutConfirmOpen(false)}
+      />
+
       {/* Desktop Sidebar */}
       <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-slate-900 text-slate-100 border-r border-slate-800 z-30">
         <div className="flex items-center gap-3 px-6 py-5 border-b border-slate-800">
@@ -103,7 +137,7 @@ export function AppShell({
             )}
           </div>
           <button
-            onClick={handleLogout}
+            onClick={() => setLogoutConfirmOpen(true)}
             className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition cursor-pointer"
           >
             <LogOut className="w-4 h-4" />
@@ -120,18 +154,36 @@ export function AppShell({
           </div>
           <div>
             <div className="font-bold text-sm leading-tight">SIPANDU</div>
-            <div className="text-[10px] text-slate-400 truncate max-w-[160px]">
+            <div className="text-[10px] text-slate-400 truncate max-w-[140px]">
               {user.name}
             </div>
           </div>
         </Link>
-        <button
-          onClick={handleLogout}
-          className="p-2 rounded-lg text-slate-300 hover:bg-slate-800"
-          title="Keluar"
-        >
-          <LogOut className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1">
+          {user.role === "ADMIN" && (
+            <Link
+              href="/admin"
+              className="p-2 rounded-lg text-slate-300 hover:bg-slate-800"
+              title="Panel Admin"
+            >
+              <Settings className="w-4 h-4" />
+            </Link>
+          )}
+          <Link
+            href="/profile"
+            className="p-2 rounded-lg text-slate-300 hover:bg-slate-800"
+            title="Profil & TTD"
+          >
+            <UserCircle2 className="w-4 h-4" />
+          </Link>
+          <button
+            onClick={() => setLogoutConfirmOpen(true)}
+            className="p-2 rounded-lg text-slate-300 hover:bg-slate-800"
+            title="Keluar"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        </div>
       </header>
 
       {/* Main Content */}
@@ -143,7 +195,7 @@ export function AppShell({
 
       {/* Mobile Bottom Navigation */}
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-1 py-1.5 flex items-center justify-around shadow-lg">
-        {navItems.slice(0, 5).map((item) => {
+        {mobileBottomItems.map((item) => {
           const Icon = item.icon;
           const active =
             pathname === item.href ||

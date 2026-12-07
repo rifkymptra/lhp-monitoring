@@ -14,6 +14,7 @@ const createLhpSchema = z.object({
   destination: z.string().trim().min(2, "Tujuan wajib diisi").max(255),
   perihal: z.string().trim().min(3, "Perihal wajib diisi"),
   reportContent: z.string().default(""),
+  formData: z.record(z.string(), z.unknown()).nullable().optional(),
   status: z.enum(["DRAFT", "FINAL"]).default("DRAFT"),
 });
 
@@ -30,10 +31,12 @@ export async function GET() {
       teamCode: teams.code,
       teamName: teams.name,
       teamColor: teams.color,
+      teamFormType: teams.formType,
       taskDate: lhps.taskDate,
       destination: lhps.destination,
       perihal: lhps.perihal,
       reportContent: lhps.reportContent,
+      formData: lhps.formData,
       status: lhps.status,
       createdAt: lhps.createdAt,
       updatedAt: lhps.updatedAt,
@@ -114,6 +117,7 @@ export async function POST(req: Request) {
         destination: d.destination,
         perihal: d.perihal,
         reportContent: d.reportContent,
+        formData: d.formData ?? null,
         status: d.status,
       })
       .returning();
