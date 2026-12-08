@@ -10,6 +10,7 @@ import {
   Upload,
   Lock,
 } from "lucide-react";
+import { useToast } from "@/components/ToastProvider";
 
 interface UserProfile {
   id: string;
@@ -28,6 +29,7 @@ interface UserProfile {
 }
 
 export default function ProfilePage() {
+  const toast = useToast();
   const [user, setUser] = useState<UserProfile | null>(null);
   const [name, setName] = useState("");
   const [nip, setNip] = useState("");
@@ -75,9 +77,18 @@ export default function ProfilePage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Gagal menyimpan profil");
+        const msg = data.error || "Gagal menyimpan profil";
+        setError(msg);
+        toast.error("Gagal menyimpan profil", msg);
       } else {
+        const changedPw = Boolean(newPassword);
         setMessage("Profil berhasil disimpan.");
+        toast.success(
+          changedPw ? "Profil & password diperbarui!" : "Profil berhasil disimpan!",
+          changedPw
+            ? "Sesi di perangkat lain otomatis dikeluarkan demi keamanan."
+            : "Perubahan data profil sudah aktif."
+        );
         setCurrentPassword("");
         setNewPassword("");
       }
@@ -99,13 +110,19 @@ export default function ProfilePage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Gagal mengunggah tanda tangan");
+        const msg = data.error || "Gagal mengunggah tanda tangan";
+        setError(msg);
+        toast.error("Gagal mengunggah tanda tangan", msg);
       } else {
         setUser((prev) =>
           prev ? { ...prev, signatureUrl: data.signatureUrl } : prev
         );
         setMessage(
           "Tanda tangan digital tersimpan! Akan otomatis ditempel di DOCX & PDF LHP."
+        );
+        toast.success(
+          "Tanda tangan digital tersimpan!",
+          "Akan otomatis tercetak pada dokumen Word & PDF LHP."
         );
         clearCanvas();
       }
@@ -395,7 +412,7 @@ export default function ProfilePage() {
                 type="password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Minimal 6 karakter"
+                placeholder="Minimal 5 karakter"
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-sky-600 focus:outline-none"
               />
             </div>

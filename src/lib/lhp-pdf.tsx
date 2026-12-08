@@ -16,7 +16,12 @@ import {
   SPKRT_KOORDINASI_OPTIONS,
   SPKRT_KUNJUNGAN_OPTIONS,
   SPKRT_PENGAMATAN_OPTIONS,
+  type Spkrt2027FormData,
 } from "@/lib/spkrt-form";
+import {
+  formatCustomFieldAnswer,
+  type CustomFormValues,
+} from "@/lib/custom-form";
 
 const styles = StyleSheet.create({
   formPage: {
@@ -236,10 +241,16 @@ export async function generateLhpPdfBuffer(
     data.mode === "full" &&
     data.teamFormType === "SPKRT_2027" &&
     Boolean(data.formData);
+  const includeFullCustom =
+    data.mode === "full" &&
+    data.teamFormType === "CUSTOM_BUILDER" &&
+    Boolean(data.teamFormSchema && data.formData);
 
   const [signatureImg, bpsLogo, spkrtLogo] = await Promise.all([
     data.signatureUrl ? fetchImageForDocument(data.signatureUrl) : null,
-    includeFullSpkrt ? fetchImageForDocument("/assets/spkrt/image1.jpeg") : null,
+    includeFullSpkrt || includeFullCustom
+      ? fetchImageForDocument("/assets/spkrt/image1.jpeg")
+      : null,
     includeFullSpkrt ? fetchImageForDocument("/assets/spkrt/image2.png") : null,
   ]);
 
@@ -257,7 +268,13 @@ export async function generateLhpPdfBuffer(
     .map((l) => l.trim())
     .filter(Boolean);
 
-  const form = data.formData;
+  const form = includeFullSpkrt
+    ? (data.formData as Spkrt2027FormData)
+    : null;
+  const customValues = includeFullCustom
+    ? (data.formData as CustomFormValues)
+    : null;
+  const customSchema = includeFullCustom ? data.teamFormSchema : null;
   const visited = form ? form.kunjungan === 1 || form.kunjungan === 2 : false;
   const head = data.officeHead || {
     headOfficeTitle: "Kepala BPS Kabupaten Garut",
@@ -586,6 +603,89 @@ export async function generateLhpPdfBuffer(
               <Text style={{ fontFamily: "Times-Bold" }}>
                 {form.pmlName || data.userName}
               </Text>
+              {data.userNip ? <Text>NIP. {data.userNip}</Text> : null}
+            </View>
+          </View>
+        </Page>
+      ) : null}
+
+      {/* HALAMAN FORM CUSTOM BUILDER (Hanya jika mode="full" & teamFormType="CUSTOM_BUILDER") */}
+      {includeFullCustom && customSchema && customValues ? (
+        <Page size="A4" style={styles.formPage}>
+          <View style={styles.formHeaderRow}>
+            <View>
+              {bpsLogo ? (
+                <Image src={bpsLogo.dataUri} style={styles.bpsLogo} />
+              ) : null}
+              <Text style={styles.garutSub}>KABUPATEN GARUT</Text>
+            </View>
+          </View>
+
+          <Text style={styles.formTitle}>
+            {customSchema.formTitle ||
+              `FORM KEGIATAN ${data.teamName.toUpperCase()}`}
+          </Text>
+
+          <View style={styles.table}>
+            <View style={styles.fRow} wrap={false}>
+              <Text style={styles.fNo}>A</Text>
+              <Text style={styles.fLabel}>Nama Petugas / Pengawas</Text>
+              <Text style={styles.fVal}>{data.userName}</Text>
+            </View>
+            <View style={styles.fRow} wrap={false}>
+              <Text style={styles.fNo}>B</Text>
+              <Text style={styles.fLabel}>Tanggal Pelaksanaan</Text>
+              <Text style={styles.fVal}>{formattedDate}</Text>
+            </View>
+
+            {customSchema.fields.map((field, idx) => (
+              <View key={field.id} style={styles.fRow} wrap={false}>
+                <Text style={styles.fNo}>{idx + 1}</Text>
+                <Text style={styles.fLabel}>{field.label}</Text>
+                <Text style={styles.fVal}>
+                  {formatCustomFieldAnswer(field, customValues)}
+                </Text>
+              </View>
+            ))}
+
+            <View style={styles.fRowLast} wrap={false}>
+              <Text style={styles.fNo}>{customSchema.fields.length + 1}</Text>
+              <Text style={styles.fLabel}>Dokumentasi Kegiatan</Text>
+              <View
+                style={{
+                  ...styles.fVal,
+                  alignItems: "center",
+                  paddingVertical: 8,
+                }}
+              >
+                {renderFixedPhotosView("form")}
+              </View>
+            </View>
+          </View>
+
+          <View style={styles.signRow} wrap={false}>
+            <View style={styles.signCol}>
+              <Text>Mengetahui,</Text>
+              <Text>{head.headOfficeTitle}</Text>
+              <View style={styles.signSpace} />
+              <Text style={{ fontFamily: "Times-Bold" }}>
+                {head.headOfficeName}
+              </Text>
+              <Text>NIP. {head.headOfficeNip}</Text>
+            </View>
+
+            <View style={styles.signCol}>
+              <Text>Garut, {formattedDate}</Text>
+              <Text>Petugas / Pengawas,</Text>
+              <View style={styles.signSpace}>
+                {signatureImg ? (
+                  <Image
+                    src={signatureImg.dataUri}
+                    style={styles.signatureImg}
+                  />
+                ) : null}
+              </View>
+              <Text style={{ fontFamily: "Times-Bold" }}>{data.userName}</Text>
               {data.userNip ? <Text>NIP. {data.userNip}</Text> : null}
             </View>
           </View>

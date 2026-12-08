@@ -23,6 +23,11 @@ import {
   SPKRT_PENGAMATAN_OPTIONS,
   type Spkrt2027FormData,
 } from "@/lib/spkrt-form";
+import {
+  formatCustomFieldAnswer,
+  type CustomFormSchema,
+  type CustomFormValues,
+} from "@/lib/custom-form";
 import type { OfficeHeadSettings } from "@/lib/settings";
 
 export interface LhpDocumentData {
@@ -35,7 +40,8 @@ export interface LhpDocumentData {
   userNip?: string | null;
   teamName: string;
   teamFormType?: string;
-  formData?: Spkrt2027FormData | null;
+  teamFormSchema?: CustomFormSchema | null;
+  formData?: Spkrt2027FormData | CustomFormValues | null;
   officeHead?: OfficeHeadSettings;
   mode?: "lhp" | "full";
   signatureUrl?: string | null;
@@ -656,6 +662,205 @@ async function buildSpkrtFormPages(
   ];
 }
 
+async function buildCustomBuilderFormPages(
+  data: LhpDocumentData,
+  schema: CustomFormSchema,
+  values: CustomFormValues,
+  formattedDate: string,
+  signatureImg: FetchedImage | null,
+  loadedPhotos: Array<FetchedImage & { caption?: string | null }>
+): Promise<(Paragraph | Table)[]> {
+  const bpsLogo = await fetchImageForDocument("/assets/spkrt/image1.jpeg");
+  const head = data.officeHead || {
+    headOfficeTitle: "Kepala BPS Kabupaten Garut",
+    headOfficeName: "Sidik Edi Sutopo, S.Si., M.Stat.",
+    headOfficeNip: "19770526 199912 1 001",
+  };
+  const cellPad = { top: 70, bottom: 70, left: 100, right: 100 };
+
+  const makeRow = (no: string, label: string, answer: (Paragraph | Table)[]) =>
+    new TableRow({
+      children: [
+        new TableCell({
+          width: { size: 600, type: WidthType.DXA },
+          margins: cellPad,
+          verticalAlign: VerticalAlign.TOP,
+          borders: ALL_THIN,
+          children: [
+            new Paragraph({
+              alignment: AlignmentType.CENTER,
+              children: [tRun(no, { bold: true, size: 20 })],
+            }),
+          ],
+        }),
+        new TableCell({
+          width: { size: 3340, type: WidthType.DXA },
+          margins: cellPad,
+          verticalAlign: VerticalAlign.TOP,
+          borders: ALL_THIN,
+          children: [new Paragraph({ children: [tRun(label, { size: 20 })] })],
+        }),
+        new TableCell({
+          width: { size: 6000, type: WidthType.DXA },
+          margins: cellPad,
+          verticalAlign: VerticalAlign.TOP,
+          borders: ALL_THIN,
+          children: answer,
+        }),
+      ],
+    });
+
+  const rows: TableRow[] = [
+    makeRow("A", "Nama Petugas / Pengawas", [
+      new Paragraph({ children: [tRun(data.userName, { size: 20 })] }),
+    ]),
+    makeRow("B", "Tanggal Pelaksanaan", [
+      new Paragraph({ children: [tRun(formattedDate, { size: 20 })] }),
+    ]),
+    ...schema.fields.map((field, idx) =>
+      makeRow(String(idx + 1), field.label, [
+        new Paragraph({
+          children: [
+            tRun(formatCustomFieldAnswer(field, values), { size: 20 }),
+          ],
+        }),
+      ])
+    ),
+    makeRow(
+      String(schema.fields.length + 1),
+      "Dokumentasi Kegiatan",
+      buildPhotoElements(loadedPhotos, 340, 200)
+    ),
+  ];
+
+  const formTable = new Table({
+    width: { size: 9940, type: WidthType.DXA },
+    alignment: AlignmentType.CENTER,
+    layout: TableLayoutType.FIXED,
+    columnWidths: [600, 3340, 6000],
+    rows,
+  });
+
+  const signTable = new Table({
+    width: { size: 9940, type: WidthType.DXA },
+    alignment: AlignmentType.CENTER,
+    layout: TableLayoutType.FIXED,
+    columnWidths: [4970, 4970],
+    rows: [
+      new TableRow({
+        children: [
+          new TableCell({
+            width: { size: 4970, type: WidthType.DXA },
+            borders: ALL_NONE,
+            margins: { top: 200, bottom: 80, left: 100, right: 100 },
+            children: [
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                children: [tRun("Mengetahui,", { size: 21 })],
+              }),
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { after: 720 },
+                children: [tRun(head.headOfficeTitle, { size: 21 })],
+              }),
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                children: [tRun(head.headOfficeName, { bold: true, size: 21 })],
+              }),
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                children: [tRun(`NIP. ${head.headOfficeNip}`, { size: 20 })],
+              }),
+            ],
+          }),
+          new TableCell({
+            width: { size: 4970, type: WidthType.DXA },
+            borders: ALL_NONE,
+            margins: { top: 200, bottom: 80, left: 100, right: 100 },
+            children: [
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                children: [tRun(`Garut, ${formattedDate}`, { size: 21 })],
+              }),
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { after: signatureImg ? 80 : 720 },
+                children: [tRun("Petugas / Pengawas,", { size: 21 })],
+              }),
+              ...(signatureImg
+                ? [
+                    new Paragraph({
+                      alignment: AlignmentType.CENTER,
+                      spacing: { after: 80 },
+                      children: [
+                        new ImageRun({
+                          data: signatureImg.buffer,
+                          type: signatureImg.type,
+                          transformation: fitDimensions(
+                            signatureImg.width,
+                            signatureImg.height,
+                            135,
+                            65
+                          ),
+                        }),
+                      ],
+                    }),
+                  ]
+                : []),
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                children: [tRun(data.userName, { bold: true, size: 21 })],
+              }),
+              ...(data.userNip
+                ? [
+                    new Paragraph({
+                      alignment: AlignmentType.CENTER,
+                      children: [tRun(`NIP. ${data.userNip}`, { size: 20 })],
+                    }),
+                  ]
+                : []),
+            ],
+          }),
+        ],
+      }),
+    ],
+  });
+
+  return [
+    ...(bpsLogo
+      ? [
+          new Paragraph({
+            spacing: { after: 40 },
+            children: [
+              new ImageRun({
+                data: bpsLogo.buffer,
+                type: bpsLogo.type,
+                transformation: fitDimensions(bpsLogo.width, bpsLogo.height, 220, 48),
+              }),
+            ],
+          }),
+        ]
+      : []),
+    new Paragraph({
+      spacing: { after: 120 },
+      children: [tRun("KABUPATEN GARUT", { bold: true, size: 21, color: "0F4C81" })],
+    }),
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { after: 180 },
+      children: [
+        tRun(schema.formTitle || `FORM KEGIATAN ${data.teamName.toUpperCase()}`, {
+          bold: true,
+          size: 22,
+        }),
+      ],
+    }),
+    formTable,
+    signTable,
+    new Paragraph({ children: [new PageBreak()] }),
+  ];
+}
+
 export async function generateLhpDocxBuffer(
   data: LhpDocumentData
 ): Promise<Buffer> {
@@ -1019,12 +1224,27 @@ export async function generateLhpDocxBuffer(
   ) {
     const spkrtPages = await buildSpkrtFormPages(
       data,
-      data.formData,
+      data.formData as Spkrt2027FormData,
       formattedDate,
       signatureImg,
       loadedPhotos
     );
     children.push(...spkrtPages);
+  } else if (
+    data.mode === "full" &&
+    data.teamFormType === "CUSTOM_BUILDER" &&
+    data.teamFormSchema &&
+    data.formData
+  ) {
+    const customPages = await buildCustomBuilderFormPages(
+      data,
+      data.teamFormSchema,
+      data.formData as CustomFormValues,
+      formattedDate,
+      signatureImg,
+      loadedPhotos
+    );
+    children.push(...customPages);
   }
 
   children.push(

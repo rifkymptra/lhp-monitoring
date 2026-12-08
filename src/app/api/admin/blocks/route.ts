@@ -9,6 +9,7 @@ import {
   users,
 } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { recordAuditLog } from "@/lib/audit";
 
 const createBlockSchema = z.object({
   title: z.string().trim().min(2, "Judul kegiatan/peringatan wajib diisi").max(180),
@@ -201,6 +202,21 @@ export async function POST(req: Request) {
         )
         .onConflictDoNothing();
     }
+
+    await recordAuditLog({
+      actorId: currentUser.id,
+      actorUsername: currentUser.username,
+      action: "BLOCK_CREATE",
+      targetType: "calendar_block",
+      targetId: created.id,
+      details: {
+        title: created.title,
+        startDate: created.startDate,
+        endDate: created.endDate,
+        scope: created.scope,
+      },
+      req,
+    });
 
     return NextResponse.json({ block: created }, { status: 201 });
   } catch (err) {

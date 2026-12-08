@@ -30,7 +30,9 @@ import {
 } from "@/lib/photo-client";
 import { LiveCameraModal } from "@/components/LiveCameraModal";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { useToast } from "@/components/ToastProvider";
 import { SpkrtFormSection } from "@/components/SpkrtFormSection";
+import { CustomFormSection } from "@/components/CustomFormSection";
 import {
   buildSpkrtDestination,
   buildSpkrtLhpNarrative,
@@ -38,6 +40,11 @@ import {
   createEmptySpkrtFormData,
   type Spkrt2027FormData,
 } from "@/lib/spkrt-form";
+import {
+  renderCustomTemplate,
+  type CustomFormSchema,
+  type CustomFormValues,
+} from "@/lib/custom-form";
 import { formatIndonesianDateTime, getTodayWib } from "@/lib/utils";
 
 interface TeamOption {
@@ -47,6 +54,7 @@ interface TeamOption {
   defaultPerihal: string;
   color: string;
   formType?: string;
+  formSchema?: CustomFormSchema | null;
 }
 
 interface SavedPhoto {
@@ -86,11 +94,12 @@ interface InitialLhp {
   userName?: string;
   teamId: string;
   teamFormType?: string;
+  teamFormSchema?: CustomFormSchema | null;
   taskDate: string;
   destination: string;
   perihal: string;
   reportContent: string;
-  formData?: Spkrt2027FormData | null;
+  formData?: Spkrt2027FormData | CustomFormValues | null;
   status: "DRAFT" | "FINAL";
   photos: SavedPhoto[];
 }
@@ -106,14 +115,17 @@ export function LhpEditor({
   defaultTeamId,
   initialBankPhotoIds,
   readOnly = false,
+  showGpsInfo = false,
 }: {
   initialLhp?: InitialLhp;
   defaultDate?: string;
   defaultTeamId?: string;
   initialBankPhotoIds?: string[];
   readOnly?: boolean;
+  showGpsInfo?: boolean;
 }) {
   const router = useRouter();
+  const toast = useToast();
   const isEditing = Boolean(initialLhp);
   const nativeCameraInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -133,9 +145,17 @@ export function LhpEditor({
     initialLhp?.reportContent || ""
   );
   const [spkrtForm, setSpkrtForm] = useState<Spkrt2027FormData>(
-    initialLhp?.formData
-      ? { ...createEmptySpkrtFormData(), ...initialLhp.formData }
+    initialLhp?.teamFormType === "SPKRT_2027" && initialLhp?.formData
+      ? {
+          ...createEmptySpkrtFormData(),
+          ...(initialLhp.formData as Partial<Spkrt2027FormData>),
+        }
       : createEmptySpkrtFormData()
+  );
+  const [customFormValues, setCustomFormValues] = useState<CustomFormValues>(
+    initialLhp?.teamFormType === "CUSTOM_BUILDER" && initialLhp?.formData
+      ? (initialLhp.formData as CustomFormValues)
+      : {}
   );
   const [narrativeEditedManually, setNarrativeEditedManually] = useState(
     Boolean(initialLhp?.reportContent && initialLhp?.formData)
@@ -262,9 +282,16 @@ export function LhpEditor({
   }, [taskDate, teamId, initialLhp?.id, readOnly]);
 
   const selectedTeam = teams.find((t) => t.id === teamId);
-  const isSpkrtForm =
-    selectedTeam?.formType === "SPKRT_2027" ||
-    (!selectedTeam && initialLhp?.teamFormType === "SPKRT_2027");
+  const activeFormType = selectedTeam?.formType || initialLhp?.teamFormType || "STANDARD";
+  const isSpkrtForm = activeFormType === "SPKRT_2027";
+  const activeCustomSchema: CustomFormSchema | null =
+    activeFormType === "CUSTOM_BUILDER"
+      ? selectedTeam?.formSchema || initialLhp?.teamFormSchema || null
+      : null;
+  const isCustomBuilderForm =
+    activeFormType === "CUSTOM_BUILDER" &&
+    Boolean(activeCustomSchema && activeCustomSchema.fields?.length > 0);
+  const hasStructuredForm = isSpkrtForm || isCustomBuilderForm;
 
   function handleSpkrtFormChange(next: Spkrt2027FormData) {
     setSpkrtForm(next);
@@ -276,9 +303,45 @@ export function LhpEditor({
     }
   }
 
+  function handleCustomFormChange(next: CustomFormValues) {
+    setCustomFormValues(next);
+    if (!activeCustomSchema) return;
+    const autoDest = renderCustomTemplate(
+      activeCustomSchema.destinationTemplate,
+      activeCustomSchema,
+      next
+    );
+    if (autoDest) setDestination(autoDest);
+    const autoPerihal = renderCustomTemplate(
+      activeCustomSchema.perihalTemplate,
+      activeCustomSchema,
+      next
+    );
+    if (autoPerihal) setPerihal(autoPerihal);
+    if (!narrativeEditedManually) {
+      setReportContent(
+        renderCustomTemplate(
+          activeCustomSchema.narrativeTemplate,
+          activeCustomSchema,
+          next
+        )
+      );
+    }
+  }
+
   function handleResetNarrativeToAuto() {
     setNarrativeEditedManually(false);
-    setReportContent(buildSpkrtLhpNarrative(spkrtForm));
+    if (isSpkrtForm) {
+      setReportContent(buildSpkrtLhpNarrative(spkrtForm));
+    } else if (isCustomBuilderForm && activeCustomSchema) {
+      setReportContent(
+        renderCustomTemplate(
+          activeCustomSchema.narrativeTemplate,
+          activeCustomSchema,
+          customFormValues
+        )
+      );
+    }
   }
 
   function handleTeamChange(newTeamId: string) {
@@ -289,6 +352,26 @@ export function LhpEditor({
         setPerihal(buildSpkrtPerihal(spkrtForm));
         if (!narrativeEditedManually) {
           setReportContent(buildSpkrtLhpNarrative(spkrtForm));
+        }
+      } else if (
+        chosen.formType === "CUSTOM_BUILDER" &&
+        chosen.formSchema &&
+        chosen.formSchema.fields?.length > 0
+      ) {
+        const autoPerihal = renderCustomTemplate(
+          chosen.formSchema.perihalTemplate,
+          chosen.formSchema,
+          customFormValues
+        );
+        setPerihal(autoPerihal || chosen.defaultPerihal);
+        if (!narrativeEditedManually) {
+          setReportContent(
+            renderCustomTemplate(
+              chosen.formSchema.narrativeTemplate,
+              chosen.formSchema,
+              customFormValues
+            )
+          );
         }
       } else {
         setPerihal(chosen.defaultPerihal);
@@ -389,14 +472,12 @@ export function LhpEditor({
       let liveGps: LiveGpsResult | null = null;
 
       if (source === "LIVE_CAMERA") {
-        setGpsStatusText("Mengambil koordinat GPS HP Anda...");
+        setGpsStatusText("Menyiapkan foto...");
         liveGps = await getLiveBrowserGps();
       }
 
       for (const rawFile of validImages) {
-        setGpsStatusText(
-          `Membaca metadata EXIF & mengompres ${rawFile.name}...`
-        );
+        setGpsStatusText(`Memproses foto ${rawFile.name}...`);
         const processed = await processPhotoBeforeUpload(
           rawFile,
           source,
@@ -444,6 +525,7 @@ export function LhpEditor({
     );
     if (res.ok) {
       setSavedPhotos((prev) => prev.filter((p) => p.id !== photoId));
+      toast.success("Foto dihapus", "Foto dokumentasi telah dihapus dari LHP.");
     }
   }
 
@@ -520,6 +602,10 @@ export function LhpEditor({
         );
         setBankModalOpen(false);
         setBankModalSelectedIds([]);
+        toast.success(
+          "Foto berhasil dilampirkan",
+          `${(data.photos || []).length} foto dari Bank Foto ditambahkan ke LHP.`
+        );
       } finally {
         setAttachingBank(false);
       }
@@ -591,13 +677,19 @@ export function LhpEditor({
             destination,
             perihal,
             reportContent,
-            formData: isSpkrtForm ? spkrtForm : null,
+            formData: isSpkrtForm
+              ? spkrtForm
+              : isCustomBuilderForm
+                ? customFormValues
+                : null,
             status: targetStatus,
           }),
         });
         const data = await res.json();
         if (!res.ok) {
-          setError(data.error || "Gagal menyimpan LHP");
+          const msg = data.error || "Gagal menyimpan LHP";
+          setError(msg);
+          toast.error("Gagal menyimpan LHP", msg);
           setSaving(false);
           return;
         }
@@ -617,6 +709,15 @@ export function LhpEditor({
           });
         }
 
+        toast.success(
+          targetStatus === "FINAL"
+            ? "LHP berhasil difinalisasi!"
+            : "Draft LHP berhasil disimpan!",
+          targetStatus === "FINAL"
+            ? "Dokumen Word & PDF sudah siap diunduh."
+            : "Anda dapat melanjutkan pengisian kapan saja."
+        );
+
         router.push(`/lhp/${lhpId}`);
         router.refresh();
         return;
@@ -630,21 +731,35 @@ export function LhpEditor({
             destination,
             perihal,
             reportContent,
-            formData: isSpkrtForm ? spkrtForm : null,
+            formData: isSpkrtForm
+              ? spkrtForm
+              : isCustomBuilderForm
+                ? customFormValues
+                : null,
             status: targetStatus,
           }),
         });
         const data = await res.json();
         if (!res.ok) {
-          setError(data.error || "Gagal memperbarui LHP");
+          const msg = data.error || "Gagal memperbarui LHP";
+          setError(msg);
+          toast.error("Gagal memperbarui LHP", msg);
           setSaving(false);
           return;
         }
         setStatus(targetStatus);
-        setNotice(
+        const successMsg =
           targetStatus === "FINAL"
             ? "LHP berhasil difinalisasi! Silakan unduh DOCX atau PDF."
-            : "Draft LHP tersimpan."
+            : "Draft LHP tersimpan.";
+        setNotice(successMsg);
+        toast.success(
+          targetStatus === "FINAL"
+            ? "LHP berhasil difinalisasi!"
+            : "Draft LHP diperbarui",
+          targetStatus === "FINAL"
+            ? "Dokumen Word & PDF sudah siap diunduh."
+            : "Perubahan draft telah disimpan."
         );
         router.refresh();
       }
@@ -686,8 +801,8 @@ export function LhpEditor({
                   Pilih dari Bank Foto Lapangan
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Pilih satu atau beberapa foto yang sudah Anda jepret di
-                  lapangan (beserta bukti GPS aslinya).
+                  Pilih satu atau beberapa foto yang sudah Anda simpan di Bank
+                  Foto Lapangan.
                 </p>
               </div>
               <button
@@ -750,11 +865,6 @@ export function LhpEditor({
                           >
                             <Check className="w-3.5 h-3.5" />
                           </div>
-                          {bp.latitude !== null && bp.longitude !== null && (
-                            <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">
-                              GPS OK
-                            </span>
-                          )}
                         </div>
                         <div className="p-2 space-y-0.5">
                           <div className="text-[11px] font-bold text-slate-800 truncate">
@@ -851,7 +961,7 @@ export function LhpEditor({
 
         {isEditing && initialLhp && (
           <div className="flex flex-wrap items-center gap-2">
-            {isSpkrtForm ? (
+            {hasStructuredForm ? (
               <>
                 <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 shadow-xs">
                   <span className="text-[11px] font-bold text-slate-500 pr-1">
@@ -875,7 +985,7 @@ export function LhpEditor({
 
                 <div className="flex items-center gap-1.5 bg-sky-50 border border-sky-200 rounded-xl px-2.5 py-1.5 shadow-xs">
                   <span className="text-[11px] font-bold text-sky-900 pr-1">
-                    Form + LHP (3 Hal):
+                    Form + LHP:
                   </span>
                   <a
                     href={`/api/lhps/${initialLhp.id}/docx?mode=full`}
@@ -1023,7 +1133,7 @@ export function LhpEditor({
             </div>
           )}
 
-        {/* Kuesioner Khusus SPKRT 2027 (otomatis mengisi Tujuan, Perihal, dan Narasi LHP) */}
+        {/* Kuesioner Khusus SPKRT 2027 atau Custom Form Builder */}
         {isSpkrtForm && (
           <SpkrtFormSection
             value={spkrtForm}
@@ -1034,9 +1144,25 @@ export function LhpEditor({
           />
         )}
 
+        {isCustomBuilderForm && activeCustomSchema && (
+          <CustomFormSection
+            schema={activeCustomSchema}
+            values={customFormValues}
+            onChange={handleCustomFormChange}
+            readOnly={readOnly}
+            narrativeEditedManually={narrativeEditedManually}
+            onResetNarrativeToAuto={handleResetNarrativeToAuto}
+          />
+        )}
+
         <div>
           <label className="block text-xs font-bold text-slate-700 mb-1.5">
-            Tujuan * {isSpkrtForm && <span className="font-normal text-sky-700">(Otomatis dari P.3 Kecamatan, bisa diedit)</span>}
+            Tujuan *{" "}
+            {hasStructuredForm && (
+              <span className="font-normal text-sky-700">
+                (Terisi otomatis dari Form, bisa diedit)
+              </span>
+            )}
           </label>
           <input
             type="text"
@@ -1050,7 +1176,12 @@ export function LhpEditor({
 
         <div>
           <label className="block text-xs font-bold text-slate-700 mb-1.5">
-            Perihal * {isSpkrtForm && <span className="font-normal text-sky-700">(Otomatis dari P.14 Jenis Pengawasan)</span>}
+            Perihal *{" "}
+            {hasStructuredForm && (
+              <span className="font-normal text-sky-700">
+                (Terisi otomatis dari Form)
+              </span>
+            )}
           </label>
           <input
             type="text"
@@ -1064,15 +1195,20 @@ export function LhpEditor({
 
         <div>
           <label className="block text-xs font-bold text-slate-700 mb-1.5">
-            Laporan Kegiatan {isSpkrtForm && <span className="font-normal text-sky-700">(Terisi otomatis dari Form SPKRT — tetap bisa dirapikan manual)</span>}
+            Laporan Kegiatan{" "}
+            {hasStructuredForm && (
+              <span className="font-normal text-sky-700">
+                (Terisi otomatis dari Form — tetap bisa dirapikan manual)
+              </span>
+            )}
           </label>
           <textarea
-            rows={isSpkrtForm ? 10 : 7}
+            rows={hasStructuredForm ? 10 : 7}
             value={reportContent}
             disabled={readOnly}
             onChange={(e) => {
               setReportContent(e.target.value);
-              if (isSpkrtForm) setNarrativeEditedManually(true);
+              if (hasStructuredForm) setNarrativeEditedManually(true);
             }}
             placeholder="Ceritakan kronologi kegiatan lapangan Anda di sini. Jika sedang di lapangan, Anda bisa mengisi poin singkat dulu, simpan sebagai Draft, lalu lengkapi di laptop..."
             className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm leading-relaxed disabled:bg-slate-100 focus:ring-2 focus:ring-sky-600 focus:outline-none"
@@ -1080,17 +1216,14 @@ export function LhpEditor({
         </div>
       </div>
 
-      {/* Photo Documentation & Geolocation Section */}
+      {/* Photo Documentation Section */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
         <div>
-          <h2 className="font-bold text-slate-900">
-            Foto Dokumentasi &amp; Geolokasi
-          </h2>
+          <h2 className="font-bold text-slate-900">Foto Dokumentasi</h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Gunakan <strong>Ambil Foto Langsung</strong> saat di lokasi agar
-            koordinat GPS HP langsung terkunci secara real-time. Untuk upload
-            foto lama di HP Android, pilih lewat <strong>File Manager / DCIM</strong>{" "}
-            agar data GPS EXIF tidak terhapus oleh Galeri Android.
+            Ambil foto langsung saat kegiatan, pilih dari Bank Foto Lapangan,
+            atau unggah foto dari galeri/komputer. Foto dikompres otomatis agar
+            ringan.
           </p>
         </div>
 
@@ -1103,7 +1236,7 @@ export function LhpEditor({
               className="flex items-center justify-center gap-2 px-4 py-3.5 rounded-xl bg-sky-700 hover:bg-sky-800 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold cursor-pointer shadow-xs transition"
             >
               <Camera className="w-4 h-4 shrink-0" />
-              <span>Kamera Langsung + GPS</span>
+              <span>Ambil Foto Langsung</span>
             </button>
 
             <button
@@ -1121,10 +1254,9 @@ export function LhpEditor({
               </span>
             </button>
 
-            {/* Tanpa "image/*" agar Chrome Android 13/14+ membuka File Manager */}
             <label className="flex items-center justify-center gap-2 px-4 py-3.5 rounded-xl border-2 border-dashed border-slate-300 hover:border-sky-500 hover:bg-sky-50/50 text-slate-700 text-xs sm:text-sm font-semibold cursor-pointer transition">
               <ImagePlus className="w-4 h-4 text-sky-700 shrink-0" />
-              <span>Upload File (PC/Galeri)</span>
+              <span>Upload Foto / File</span>
               <input
                 type="file"
                 multiple
@@ -1149,7 +1281,7 @@ export function LhpEditor({
           </div>
         )}
 
-        {photoDiagnosticNotice && (
+        {showGpsInfo && photoDiagnosticNotice && (
           <div className="flex items-start gap-2 text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
             <Info className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
             <span>{photoDiagnosticNotice}</span>
@@ -1184,41 +1316,49 @@ export function LhpEditor({
                   )}
                 </div>
                 <div className="p-3 space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    {photo.gpsStatus === "VERIFIED" ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold bg-emerald-100 text-emerald-800">
-                        <MapPin className="w-3 h-3" /> GPS Terverifikasi
-                      </span>
-                    ) : photo.gpsStatus === "DATE_MISMATCH" ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold bg-amber-100 text-amber-800">
-                        <AlertTriangle className="w-3 h-3" /> Tanggal Foto Beda
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold bg-slate-200 text-slate-700">
-                        Tanpa Metadata GPS
-                      </span>
-                    )}
-                    <span className="text-[10px] font-semibold uppercase text-slate-400">
-                      {photo.source === "LIVE_CAMERA"
-                        ? "Kamera Live"
-                        : "Upload Galeri"}
-                    </span>
-                  </div>
+                  {showGpsInfo && (
+                    <>
+                      <div className="flex items-center justify-between gap-2">
+                        {photo.gpsStatus === "VERIFIED" ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold bg-emerald-100 text-emerald-800">
+                            <MapPin className="w-3 h-3" /> GPS Terverifikasi
+                          </span>
+                        ) : photo.gpsStatus === "DATE_MISMATCH" ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold bg-amber-100 text-amber-800">
+                            <AlertTriangle className="w-3 h-3" /> Tanggal Foto
+                            Beda
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold bg-slate-200 text-slate-700">
+                            Tanpa Metadata GPS
+                          </span>
+                        )}
+                        <span className="text-[10px] font-semibold uppercase text-slate-400">
+                          {photo.source === "LIVE_CAMERA"
+                            ? "Kamera Live"
+                            : "Upload Galeri"}
+                        </span>
+                      </div>
 
-                  {photo.latitude !== null && photo.longitude !== null && (
-                    <a
-                      href={`https://www.google.com/maps?q=${photo.latitude},${photo.longitude}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-sky-700 hover:underline font-mono text-[11px]"
-                    >
-                      {photo.latitude.toFixed(6)}, {photo.longitude.toFixed(6)}
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
+                      {photo.latitude !== null && photo.longitude !== null && (
+                        <a
+                          href={`https://www.google.com/maps?q=${photo.latitude},${photo.longitude}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-sky-700 hover:underline font-mono text-[11px]"
+                        >
+                          {photo.latitude.toFixed(6)},{" "}
+                          {photo.longitude.toFixed(6)}
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                    </>
                   )}
                   <div className="text-[11px] text-slate-500">
                     Waktu foto: {formatIndonesianDateTime(photo.capturedAt)}
-                    {photo.exifDevice ? ` · ${photo.exifDevice}` : ""}
+                    {showGpsInfo && photo.exifDevice
+                      ? ` · ${photo.exifDevice}`
+                      : ""}
                   </div>
                 </div>
               </div>
@@ -1248,13 +1388,8 @@ export function LhpEditor({
                   </span>
                 </div>
                 <div className="p-3 space-y-1 text-xs">
-                  <div className="font-semibold text-emerald-900">
-                    {bp.latitude !== null && bp.longitude !== null
-                      ? `GPS Terkunci (${bp.latitude.toFixed(5)}, ${bp.longitude.toFixed(5)})`
-                      : "Tanpa Metadata GPS"}
-                  </div>
-                  <div className="text-[11px] text-slate-500">
-                    Waktu jepret: {formatIndonesianDateTime(bp.capturedAt)}
+                  <div className="text-[11px] text-slate-600 font-medium">
+                    Waktu foto: {formatIndonesianDateTime(bp.capturedAt)}
                   </div>
                   <div className="text-[11px] text-emerald-700 font-medium">
                     Akan langsung dilampirkan saat Anda klik Simpan.
@@ -1287,14 +1422,8 @@ export function LhpEditor({
                   </span>
                 </div>
                 <div className="p-3 space-y-1 text-xs">
-                  <div className="font-semibold text-sky-900">
-                    {p.latitude !== null && p.longitude !== null
-                      ? `GPS Terdeteksi (${p.latitude.toFixed(5)}, ${p.longitude.toFixed(5)})`
-                      : "Tanpa Metadata GPS (tetap bisa diunggah)"}
-                  </div>
-                  <div className="text-[11px] text-slate-500">
-                    Waktu: {formatIndonesianDateTime(p.capturedAt)}
-                    {p.exifDevice ? ` · ${p.exifDevice}` : ""}
+                  <div className="text-[11px] text-slate-600 font-medium">
+                    Waktu foto: {formatIndonesianDateTime(p.capturedAt)}
                   </div>
                   <div className="text-[11px] text-sky-700 font-medium">
                     Siap diunggah saat Anda klik Simpan.

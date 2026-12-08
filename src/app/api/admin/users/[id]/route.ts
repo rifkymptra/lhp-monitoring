@@ -4,7 +4,9 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { teamMembers, users } from "@/db/schema";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, setSessionCookie } from "@/lib/auth";
+import { recordAuditLog } from "@/lib/audit";
+import { isValidUuid } from "@/lib/security";
 
 const updateUserSchema = z.object({
   name: z.string().trim().min(2).max(150).optional(),
@@ -12,7 +14,7 @@ const updateUserSchema = z.object({
   jabatan: z.string().trim().max(120).nullable().optional(),
   role: z.enum(["ADMIN", "PIMPINAN", "PEGAWAI"]).optional(),
   isActive: z.boolean().optional(),
-  newPassword: z.string().min(6, "Password minimal 6 karakter").optional(),
+  newPassword: z.string().min(5, "Password minimal 5 karakter").optional(),
   teamAssignments: z
     .array(
       z.object({
@@ -33,6 +35,9 @@ export async function PATCH(
   }
 
   const { id } = await context.params;
+  if (!isValidUuid(id)) {
+    return NextResponse.json({ error: "ID pegawai tidak valid" }, { status: 400 });
+  }
 
   try {
     const body = await req.json();
@@ -41,6 +46,25 @@ export async function PATCH(
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message || "Input tidak valid" },
         { status: 400 }
+      );
+    }
+
+    const [targetUser] = await db
+      .select({
+        id: users.id,
+        username: users.username,
+        role: users.role,
+        isActive: users.isActive,
+        tokenVersion: users.tokenVersion,
+      })
+      .from(users)
+      .where(eq(users.id, id))
+      .limit(1);
+
+    if (!targetUser) {
+      return NextResponse.json(
+        { error: "Pegawai tidak ditemukan" },
+        { status: 404 }
       );
     }
 
@@ -58,7 +82,31 @@ export async function PATCH(
       updateData.passwordHash = await bcrypt.hash(parsed.data.newPassword, 10);
     }
 
+    // Cabut semua token lama jika password direset, role diubah, atau akun dinonaktifkan
+    const shouldRevokeSessions =
+      Boolean(parsed.data.newPassword) ||
+      (parsed.data.role !== undefined && parsed.data.role !== targetUser.role) ||
+      parsed.data.isActive === false;
+
+    const nextTokenVersion = shouldRevokeSessions
+      ? (targetUser.tokenVersion ?? 1) + 1
+      : targetUser.tokenVersion;
+
+    if (shouldRevokeSessions) {
+      updateData.tokenVersion = nextTokenVersion;
+    }
+
     await db.update(users).set(updateData).where(eq(users.id, id));
+
+    // Jika Admin mengubah password/role akunnya sendiri, segarkan cookie agar tidak langsung ter-logout
+    if (shouldRevokeSessions && id === currentUser.id && parsed.data.isActive !== false) {
+      await setSessionCookie({
+        userId: targetUser.id,
+        username: targetUser.username,
+        role: parsed.data.role ?? targetUser.role,
+        tokenVersion: nextTokenVersion,
+      });
+    }
 
     if (parsed.data.teamAssignments !== undefined) {
       await db.delete(teamMembers).where(eq(teamMembers.userId, id));
@@ -73,6 +121,22 @@ export async function PATCH(
       }
     }
 
+    await recordAuditLog({
+      actorId: currentUser.id,
+      actorUsername: currentUser.username,
+      action: "USER_UPDATE",
+      targetType: "user",
+      targetId: id,
+      details: {
+        targetUsername: targetUser.username,
+        roleChanged: parsed.data.role !== undefined ? parsed.data.role : undefined,
+        passwordReset: Boolean(parsed.data.newPassword),
+        isActive: parsed.data.isActive,
+        sessionsRevoked: shouldRevokeSessions,
+      },
+      req,
+    });
+
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("Admin update user error:", err);
@@ -84,7 +148,7 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _req: Request,
+  req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   const currentUser = await getCurrentUser();
@@ -93,6 +157,9 @@ export async function DELETE(
   }
 
   const { id } = await context.params;
+  if (!isValidUuid(id)) {
+    return NextResponse.json({ error: "ID pegawai tidak valid" }, { status: 400 });
+  }
   if (id === currentUser.id) {
     return NextResponse.json(
       { error: "Tidak dapat menghapus akun sendiri" },
@@ -100,6 +167,22 @@ export async function DELETE(
     );
   }
 
-  await db.delete(users).where(eq(users.id, id));
+  const [deleted] = await db
+    .delete(users)
+    .where(eq(users.id, id))
+    .returning({ id: users.id, username: users.username, name: users.name });
+
+  if (deleted) {
+    await recordAuditLog({
+      actorId: currentUser.id,
+      actorUsername: currentUser.username,
+      action: "USER_DELETE",
+      targetType: "user",
+      targetId: deleted.id,
+      details: { username: deleted.username, name: deleted.name },
+      req,
+    });
+  }
+
   return NextResponse.json({ ok: true });
 }

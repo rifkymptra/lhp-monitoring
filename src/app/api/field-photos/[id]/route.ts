@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { fieldPhotos, lhpPhotos } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { isValidUuid } from "@/lib/security";
 import { deleteMediaFile } from "@/lib/storage";
 
 const patchSchema = z.object({
@@ -20,6 +21,9 @@ export async function PATCH(
   }
 
   const { id } = await context.params;
+  if (!isValidUuid(id)) {
+    return NextResponse.json({ error: "ID foto tidak valid" }, { status: 400 });
+  }
   const body = await req.json();
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
@@ -52,6 +56,9 @@ export async function DELETE(
   }
 
   const { id } = await context.params;
+  if (!isValidUuid(id)) {
+    return NextResponse.json({ error: "ID foto tidak valid" }, { status: 400 });
+  }
   const [existing] = await db
     .select()
     .from(fieldPhotos)

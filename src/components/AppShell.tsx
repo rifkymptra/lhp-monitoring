@@ -5,13 +5,13 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   CalendarDays,
-  Compass,
   FilePlus2,
   Images,
   LayoutDashboard,
   LogOut,
   MapPin,
   Settings,
+  Sparkles,
   UserCircle2,
 } from "lucide-react";
 import type { CurrentUser } from "@/lib/auth";
@@ -39,7 +39,10 @@ export function AppShell({
       ? [{ href: "/monitoring", label: "Monitoring", icon: MapPin }]
       : []),
     ...(user.role === "ADMIN"
-      ? [{ href: "/admin", label: "Admin", icon: Settings }]
+      ? [
+          { href: "/admin", label: "Admin", icon: Settings },
+          { href: "/admin/forms", label: "Template Form", icon: Sparkles },
+        ]
       : []),
     { href: "/profile", label: "Profil", icon: UserCircle2 },
   ];
@@ -83,8 +86,12 @@ export function AppShell({
       {/* Desktop Sidebar */}
       <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-slate-900 text-slate-100 border-r border-slate-800 z-30">
         <div className="flex items-center gap-3 px-6 py-5 border-b border-slate-800">
-          <div className="w-10 h-10 rounded-xl bg-sky-500/20 border border-sky-400/30 flex items-center justify-center text-sky-400">
-            <Compass className="w-6 h-6" />
+          <div className="w-10 h-10 rounded-xl bg-white p-1.5 flex items-center justify-center shadow-sm shrink-0">
+            <img
+              src="/bps_logo.webp"
+              alt="Logo BPS"
+              className="w-full h-full object-contain"
+            />
           </div>
           <div>
             <div className="font-bold text-lg tracking-tight leading-tight">
@@ -103,6 +110,7 @@ export function AppShell({
               pathname === item.href ||
               (item.href !== "/dashboard" &&
                 item.href !== "/lhp/new" &&
+                item.href !== "/admin" &&
                 pathname.startsWith(item.href));
             return (
               <Link
@@ -149,8 +157,12 @@ export function AppShell({
       {/* Mobile Top Bar */}
       <header className="md:hidden sticky top-0 z-30 bg-slate-900 text-white px-4 py-3 flex items-center justify-between shadow-sm">
         <Link href="/dashboard" className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-sky-500/20 border border-sky-400/30 flex items-center justify-center text-sky-400">
-            <Compass className="w-5 h-5" />
+          <div className="w-8 h-8 rounded-lg bg-white p-1 flex items-center justify-center shadow-xs shrink-0">
+            <img
+              src="/bps_logo.webp"
+              alt="Logo BPS"
+              className="w-full h-full object-contain"
+            />
           </div>
           <div>
             <div className="font-bold text-sm leading-tight">SIPANDU</div>
@@ -193,8 +205,8 @@ export function AppShell({
         </div>
       </main>
 
-      {/* Mobile Bottom Navigation */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-1 py-1.5 flex items-center justify-around shadow-lg">
+      {/* Mobile Bottom Navigation — Material 3 Active Pill Style */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 py-1.5 flex items-center justify-around shadow-[0_-4px_16px_rgba(15,23,42,0.06)]">
         {mobileBottomItems.map((item) => {
           const Icon = item.icon;
           const active =
@@ -207,12 +219,33 @@ export function AppShell({
               key={item.href}
               href={item.href}
               className={cn(
-                "flex flex-col items-center gap-0.5 px-2 py-1 rounded-lg text-[10px] font-medium min-w-[54px]",
-                active ? "text-sky-700" : "text-slate-500"
+                "flex flex-col items-center gap-0.5 py-0.5 min-w-[58px] transition-colors",
+                active ? "text-sky-700" : "text-slate-500 active:text-slate-800"
               )}
             >
-              <Icon className={cn("w-5 h-5", active && "text-sky-700")} />
-              <span className="truncate">{item.label}</span>
+              <span
+                className={cn(
+                  "flex items-center justify-center w-12 h-7 rounded-full transition-all duration-200",
+                  active
+                    ? "bg-sky-500/15 text-sky-700"
+                    : "bg-transparent hover:bg-slate-100"
+                )}
+              >
+                <Icon
+                  className={cn(
+                    "w-[19px] h-[19px] transition-transform duration-200",
+                    active && "scale-105 stroke-[2.3]"
+                  )}
+                />
+              </span>
+              <span
+                className={cn(
+                  "text-[10px] truncate transition-all",
+                  active ? "font-bold text-sky-800" : "font-medium"
+                )}
+              >
+                {item.label}
+              </span>
             </Link>
           );
         })}

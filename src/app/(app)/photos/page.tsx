@@ -7,15 +7,14 @@ import {
   Camera,
   Check,
   CheckCircle2,
-  ExternalLink,
   FilePlus2,
   Images,
   Loader2,
-  MapPin,
   Trash2,
 } from "lucide-react";
 import { LiveCameraModal } from "@/components/LiveCameraModal";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { useToast } from "@/components/ToastProvider";
 import {
   getLiveBrowserGps,
   processPhotoBeforeUpload,
@@ -47,6 +46,7 @@ function getWibDateString(isoDate: string): string {
 function BankFotoContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const toast = useToast();
   const nativeCameraRef = useRef<HTMLInputElement | null>(null);
 
   const [photos, setPhotos] = useState<FieldPhotoItem[]>([]);
@@ -105,14 +105,16 @@ function BankFotoContent() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Gagal menyimpan foto ke Bank Foto");
+        const msg = data.error || "Gagal menyimpan foto ke Bank Foto";
+        setError(msg);
+        toast.error("Gagal menyimpan foto", msg);
         return;
       }
 
-      setNotice(
-        payload.latitude !== null
-          ? `Foto tersimpan ke Bank Foto dengan GPS terkunci (${payload.latitude.toFixed(5)}, ${payload.longitude?.toFixed(5)})!`
-          : "Foto tersimpan ke Bank Foto (GPS belum terkunci)."
+      setNotice("Foto berhasil tersimpan ke Bank Foto Lapangan!");
+      toast.success(
+        "Foto tersimpan di Bank Foto!",
+        "Anda dapat melampirkannya ke LHP kapan saja."
       );
       await loadPhotos();
     } finally {
@@ -148,6 +150,7 @@ function BankFotoContent() {
         setSelectedIds((prev) =>
           prev.filter((id) => id !== confirmDeletePhoto.id)
         );
+        toast.success("Foto dihapus", "Foto telah dihapus dari Bank Foto.");
       }
     } finally {
       setDeleting(false);
@@ -218,8 +221,8 @@ function BankFotoContent() {
             Bank Foto Lapangan
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Jepret bukti foto &amp; GPS saat di lokasi dalam 5 detik tanpa isi
-            form dulu. Lengkapi LHP-nya nanti pas santai di HP atau laptop!
+            Jepret foto dokumentasi kegiatan saat di lokasi dalam 5 detik tanpa
+            isi form dulu. Lengkapi LHP-nya nanti pas santai di HP atau laptop!
           </p>
         </div>
 
@@ -301,7 +304,7 @@ function BankFotoContent() {
           </h3>
           <p className="text-sm text-slate-500 mt-1 mb-5 max-w-md mx-auto">
             Saat berada di lokasi kegiatan, cukup tap tombol di bawah untuk
-            menyimpan foto beserta koordinat GPS real-time ke akun Anda.
+            menyimpan foto dokumentasi langsung ke akun Anda.
           </p>
           <button
             type="button"
@@ -354,19 +357,6 @@ function BankFotoContent() {
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
-
-                  {/* Status Badge */}
-                  <div className="absolute bottom-2 left-2">
-                    {item.latitude !== null && item.longitude !== null ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-600 text-white shadow">
-                        <MapPin className="w-3 h-3" /> GPS Terkunci
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800/80 text-white">
-                        Tanpa GPS
-                      </span>
-                    )}
-                  </div>
                 </div>
 
                 <div className="p-3.5 space-y-2 flex-1 flex flex-col justify-between text-xs">
@@ -374,20 +364,6 @@ function BankFotoContent() {
                     <div className="font-bold text-slate-900">
                       {formatIndonesianDateTime(item.capturedAt)}
                     </div>
-                    {item.latitude !== null && item.longitude !== null && (
-                      <a
-                        href={`https://www.google.com/maps?q=${item.latitude},${item.longitude}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-sky-700 hover:underline font-mono text-[11px]"
-                      >
-                        {item.latitude.toFixed(5)}, {item.longitude.toFixed(5)}
-                        {item.accuracyMeters
-                          ? ` (±${Math.round(item.accuracyMeters)}m)`
-                          : ""}
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    )}
                     {item.usedInLhpId ? (
                       <div className="pt-1">
                         <Link

@@ -12,3 +12,48 @@
   z-index: 10;
   font-family: inherit;
 }
+
+@keyframes sipandu-toast-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sipandu-toast-leave {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+}
+
+@keyframes sipandu-toast-progress {
+  from {
+    width: 100%;
+  }
+  to {
+    width: 0%;
+  }
+}
+
+.sipandu-toast-in {
+  animation: sipandu-toast-enter 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.sipandu-toast-out {
+  animation: sipandu-toast-leave 180ms ease-in forwards;
+}
+
+.sipandu-toast-bar {
+  animation-name: sipandu-toast-progress;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}

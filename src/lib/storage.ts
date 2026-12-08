@@ -2,17 +2,26 @@ import { createClient } from "@supabase/supabase-js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
+import { isSafeStoragePath } from "@/lib/security";
 
 /**
  * Storage Abstraction Layer
- * - STORAGE_PROVIDER="supabase": simpan ke Supabase Storage (gratis sekarang di Vercel)
- * - STORAGE_PROVIDER="local": simpan ke public/uploads (siap pakai untuk VPS 2027 atau dev lokal!)
+ * - STORAGE_PROVIDER="supabase": simpan ke Supabase Storage (kompatibel bucket privat & publik)
+ * - STORAGE_PROVIDER="local": simpan ke folder privat storage/uploads (di luar public/)
+ * Seluruh URL publik diarahkan ke proxy terautentikasi /api/media/<storagePath>.
  */
 
 export interface UploadResult {
   url: string;
   storagePath: string;
 }
+
+const PRIVATE_UPLOAD_ROOT = path.resolve(process.cwd(), "storage", "uploads");
+const LEGACY_PUBLIC_UPLOAD_ROOT = path.resolve(
+  process.cwd(),
+  "public",
+  "uploads"
+);
 
 function getStorageProvider(): "supabase" | "local" {
   const provider = (process.env.STORAGE_PROVIDER || "local").toLowerCase();
@@ -32,13 +41,21 @@ function getSupabaseAdmin() {
   });
 }
 
+function resolveInsideRoot(root: string, relativePath: string): string | null {
+  const resolved = path.resolve(root, relativePath);
+  if (!resolved.startsWith(root + path.sep)) {
+    return null;
+  }
+  return resolved;
+}
+
 export async function uploadMediaFile(
   buffer: Buffer,
   folder: "lhp-photos" | "signatures",
-  contentType: string,
-  ext: string
+  contentType: "image/jpeg" | "image/png" | "image/webp",
+  ext: "jpg" | "png" | "webp"
 ): Promise<UploadResult> {
-  const safeExt = ext.replace(/[^a-z0-9]/gi, "").toLowerCase() || "jpg";
+  const safeExt = ext === "png" ? "png" : ext === "webp" ? "webp" : "jpg";
   const fileName = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}.${safeExt}`;
   const storagePath = `${folder}/${fileName}`;
 
@@ -57,27 +74,65 @@ export async function uploadMediaFile(
       throw new Error(`Gagal upload ke Supabase Storage: ${error.message}`);
     }
 
-    const { data } = supabase.storage.from(bucket).getPublicUrl(storagePath);
     return {
-      url: data.publicUrl,
+      url: `/api/media/${storagePath}`,
       storagePath,
     };
   }
 
-  // Local storage fallback (ideal for local dev & VPS 2027)
-  const uploadDir = path.join(process.cwd(), "public", "uploads", folder);
+  // Local private storage (di luar public/, dilayani khusus lewat /api/media/)
+  const uploadDir = path.join(PRIVATE_UPLOAD_ROOT, folder);
   await fs.mkdir(uploadDir, { recursive: true });
-  const fullPath = path.join(uploadDir, fileName);
+  const fullPath = resolveInsideRoot(PRIVATE_UPLOAD_ROOT, storagePath);
+  if (!fullPath) {
+    throw new Error("Path penyimpanan tidak valid");
+  }
   await fs.writeFile(fullPath, buffer);
 
   return {
-    url: `/uploads/${storagePath}`,
+    url: `/api/media/${storagePath}`,
     storagePath,
   };
 }
 
+export async function readMediaFile(
+  storagePath: string
+): Promise<Buffer | null> {
+  if (!isSafeStoragePath(storagePath)) return null;
+
+  try {
+    if (getStorageProvider() === "supabase") {
+      const bucket = process.env.SUPABASE_STORAGE_BUCKET || "sipandu-media";
+      const supabase = getSupabaseAdmin();
+      const { data, error } = await supabase.storage
+        .from(bucket)
+        .download(storagePath);
+      if (error || !data) return null;
+      return Buffer.from(await data.arrayBuffer());
+    }
+
+    const privatePath = resolveInsideRoot(PRIVATE_UPLOAD_ROOT, storagePath);
+    if (privatePath) {
+      try {
+        return await fs.readFile(privatePath);
+      } catch {
+        // Fallback ke folder legacy public/uploads untuk file sebelum migrasi
+      }
+    }
+
+    const legacyPath = resolveInsideRoot(LEGACY_PUBLIC_UPLOAD_ROOT, storagePath);
+    if (legacyPath) {
+      return await fs.readFile(legacyPath);
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export async function deleteMediaFile(storagePath: string | null | undefined) {
-  if (!storagePath) return;
+  if (!isSafeStoragePath(storagePath)) return;
 
   try {
     if (getStorageProvider() === "supabase") {
@@ -87,8 +142,14 @@ export async function deleteMediaFile(storagePath: string | null | undefined) {
       return;
     }
 
-    const fullPath = path.join(process.cwd(), "public", "uploads", storagePath);
-    await fs.unlink(fullPath).catch(() => {});
+    const privatePath = resolveInsideRoot(PRIVATE_UPLOAD_ROOT, storagePath);
+    if (privatePath) {
+      await fs.unlink(privatePath).catch(() => {});
+    }
+    const legacyPath = resolveInsideRoot(LEGACY_PUBLIC_UPLOAD_ROOT, storagePath);
+    if (legacyPath) {
+      await fs.unlink(legacyPath).catch(() => {});
+    }
   } catch (err) {
     console.warn("Gagal menghapus media lama:", err);
   }

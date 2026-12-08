@@ -1,5 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { isSafeStoragePath } from "@/lib/security";
+import { readMediaFile } from "@/lib/storage";
 
 export interface FetchedImage {
   buffer: Buffer;
@@ -7,6 +9,33 @@ export interface FetchedImage {
   dataUri: string;
   width: number;
   height: number;
+}
+
+const PUBLIC_ASSETS_ROOT = path.resolve(process.cwd(), "public", "assets");
+const PUBLIC_UPLOADS_ROOT = path.resolve(process.cwd(), "public", "uploads");
+
+function resolveSafePublicPath(
+  root: string,
+  relativePath: string
+): string | null {
+  const cleanRel = relativePath.replace(/^\/+/, "");
+  const resolved = path.resolve(root, cleanRel);
+  if (!resolved.startsWith(root + path.sep)) {
+    return null;
+  }
+  return resolved;
+}
+
+function isAllowedRemoteImageUrl(rawUrl: string): boolean {
+  const supabaseBase = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  if (!supabaseBase) return false;
+  try {
+    const target = new URL(rawUrl);
+    const allowed = new URL(supabaseBase);
+    return target.origin === allowed.origin && target.protocol === "https:";
+  } catch {
+    return false;
+  }
 }
 
 function parsePngDimensions(buf: Buffer): { width: number; height: number } | null {
@@ -52,18 +81,46 @@ export async function fetchImageForDocument(
   imageUrl: string
 ): Promise<FetchedImage | null> {
   try {
-    let buffer: Buffer;
+    let buffer: Buffer | null = null;
 
-    if (imageUrl.startsWith("/uploads/") || imageUrl.startsWith("/assets/")) {
-      const fullPath = path.join(process.cwd(), "public", imageUrl);
+    if (imageUrl.startsWith("/api/media/")) {
+      const storagePath = imageUrl.slice("/api/media/".length);
+      if (!isSafeStoragePath(storagePath)) return null;
+      buffer = await readMediaFile(storagePath);
+    } else if (imageUrl.startsWith("/assets/")) {
+      const fullPath = resolveSafePublicPath(
+        PUBLIC_ASSETS_ROOT,
+        imageUrl.slice("/assets/".length)
+      );
+      if (!fullPath) return null;
       buffer = await fs.readFile(fullPath);
-    } else if (imageUrl.startsWith("http://") || imageUrl.startsWith("https://")) {
+    } else if (imageUrl.startsWith("/uploads/")) {
+      const storagePath = imageUrl.slice("/uploads/".length);
+      if (isSafeStoragePath(storagePath)) {
+        buffer = await readMediaFile(storagePath);
+      }
+      if (!buffer) {
+        const fullPath = resolveSafePublicPath(
+          PUBLIC_UPLOADS_ROOT,
+          storagePath
+        );
+        if (!fullPath) return null;
+        buffer = await fs.readFile(fullPath);
+      }
+    } else if (imageUrl.startsWith("https://")) {
+      // Defense-in-depth anti-SSRF: hanya izinkan fetch dari origin Supabase resmi
+      if (!isAllowedRemoteImageUrl(imageUrl)) {
+        console.warn("Blocked disallowed remote image URL:", imageUrl);
+        return null;
+      }
       const res = await fetch(imageUrl);
       if (!res.ok) return null;
       buffer = Buffer.from(await res.arrayBuffer());
     } else {
       return null;
     }
+
+    if (!buffer) return null;
 
     const pngDim = parsePngDimensions(buffer);
     if (pngDim) {

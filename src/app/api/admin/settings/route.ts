@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { recordAuditLog } from "@/lib/audit";
 import { getOfficeHeadSettings } from "@/lib/settings";
 
 const updateSettingsSchema = z.object({
@@ -52,6 +53,18 @@ export async function PATCH(req: Request) {
           set: { value, updatedAt: new Date() },
         });
     }
+
+    await recordAuditLog({
+      actorId: currentUser.id,
+      actorUsername: currentUser.username,
+      action: "SETTINGS_UPDATE",
+      targetType: "app_settings",
+      details: {
+        headOfficeTitle: parsed.data.headOfficeTitle,
+        headOfficeName: parsed.data.headOfficeName,
+      },
+      req,
+    });
 
     return NextResponse.json({ ok: true, settings: parsed.data });
   } catch (err) {

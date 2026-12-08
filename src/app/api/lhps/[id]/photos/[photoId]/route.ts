@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { fieldPhotos, lhpPhotos, lhps } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { isValidUuid } from "@/lib/security";
 import { deleteMediaFile } from "@/lib/storage";
 
 export async function DELETE(
@@ -15,6 +16,9 @@ export async function DELETE(
   }
 
   const { id: lhpId, photoId } = await context.params;
+  if (!isValidUuid(lhpId) || !isValidUuid(photoId)) {
+    return NextResponse.json({ error: "ID tidak valid" }, { status: 400 });
+  }
   const [lhp] = await db
     .select()
     .from(lhps)

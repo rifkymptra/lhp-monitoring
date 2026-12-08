@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { validateImageMagicBytes } from "@/lib/security";
 import { deleteMediaFile, uploadMediaFile } from "@/lib/storage";
 
 export async function POST(req: Request) {
@@ -21,13 +22,6 @@ export async function POST(req: Request) {
       );
     }
 
-    if (!file.type.startsWith("image/")) {
-      return NextResponse.json(
-        { error: "Tanda tangan harus berupa gambar (PNG/JPG/WebP)" },
-        { status: 400 }
-      );
-    }
-
     if (file.size > 2 * 1024 * 1024) {
       return NextResponse.json(
         { error: "Ukuran gambar tanda tangan maksimal 2MB" },
@@ -36,12 +30,16 @@ export async function POST(req: Request) {
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());
-    const ext = file.type === "image/png" ? "png" : "jpg";
+    const verifiedImage = validateImageMagicBytes(buffer);
+    if (!verifiedImage.ok) {
+      return NextResponse.json({ error: verifiedImage.error }, { status: 400 });
+    }
+
     const uploaded = await uploadMediaFile(
       buffer,
       "signatures",
-      file.type,
-      ext
+      verifiedImage.contentType,
+      verifiedImage.ext
     );
 
     const [existing] = await db

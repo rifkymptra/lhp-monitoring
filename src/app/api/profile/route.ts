@@ -4,14 +4,15 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { users } from "@/db/schema";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, setSessionCookie } from "@/lib/auth";
+import { recordAuditLog } from "@/lib/audit";
 
 const profileSchema = z.object({
   name: z.string().trim().min(2, "Nama minimal 2 karakter").max(150).optional(),
   nip: z.string().trim().max(40).nullable().optional(),
   jabatan: z.string().trim().max(120).nullable().optional(),
   currentPassword: z.string().optional(),
-  newPassword: z.string().min(6, "Password baru minimal 6 karakter").optional(),
+  newPassword: z.string().min(5, "Password baru minimal 5 karakter").optional(),
 });
 
 export async function PATCH(req: Request) {
@@ -65,6 +66,33 @@ export async function PATCH(req: Request) {
       }
 
       updateData.passwordHash = await bcrypt.hash(parsed.data.newPassword, 10);
+      const nextTokenVersion = (dbUser.tokenVersion ?? 1) + 1;
+      updateData.tokenVersion = nextTokenVersion;
+
+      await db
+        .update(users)
+        .set(updateData)
+        .where(eq(users.id, currentUser.id));
+
+      // Perbarui cookie sesi perangkat saat ini dengan tokenVersion baru (perangkat lain otomatis logout)
+      await setSessionCookie({
+        userId: currentUser.id,
+        username: currentUser.username,
+        role: currentUser.role,
+        tokenVersion: nextTokenVersion,
+      });
+
+      await recordAuditLog({
+        actorId: currentUser.id,
+        actorUsername: currentUser.username,
+        action: "PASSWORD_CHANGE",
+        targetType: "user",
+        targetId: currentUser.id,
+        details: { selfService: true },
+        req,
+      });
+
+      return NextResponse.json({ ok: true });
     }
 
     await db

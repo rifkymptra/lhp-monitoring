@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { teamMembers, teams, users } from "@/db/schema";
+import { formTemplates, teamMembers, teams, users } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { recordAuditLog } from "@/lib/audit";
 
 const createTeamSchema = z.object({
   code: z
@@ -16,7 +17,11 @@ const createTeamSchema = z.object({
   defaultPerihal: z.string().trim().min(3, "Template perihal wajib diisi"),
   description: z.string().trim().optional().nullable(),
   color: z.string().trim().default("#2563eb"),
-  formType: z.enum(["STANDARD", "SPKRT_2027"]).default("STANDARD"),
+  formType: z
+    .enum(["STANDARD", "SPKRT_2027", "CUSTOM_BUILDER"])
+    .default("STANDARD"),
+  formTemplateId: z.string().uuid().nullable().optional(),
+  formSchema: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
 export async function GET() {
@@ -25,7 +30,56 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const allTeams = await db.select().from(teams).orderBy(asc(teams.name));
+  const isAdmin = currentUser.role === "ADMIN";
+
+  const allTeams = await db
+    .select({
+      id: teams.id,
+      code: teams.code,
+      name: teams.name,
+      defaultPerihal: teams.defaultPerihal,
+      description: teams.description,
+      color: teams.color,
+      formType: teams.formType,
+      formTemplateId: teams.formTemplateId,
+      formTemplateName: formTemplates.name,
+      linkedSchema: formTemplates.schema,
+      legacySchema: teams.formSchema,
+      isActive: teams.isActive,
+      createdAt: teams.createdAt,
+      updatedAt: teams.updatedAt,
+    })
+    .from(teams)
+    .leftJoin(formTemplates, eq(teams.formTemplateId, formTemplates.id))
+    .orderBy(asc(teams.name));
+
+  // Non-Admin hanya menerima tim aktif miliknya (atau semua tim aktif jika belum punya penugasan), tanpa daftar anggota tim lain
+  if (!isAdmin) {
+    const activeTeams = allTeams.filter((t) => t.isActive);
+    const assignedTeamIds = new Set(currentUser.teams.map((t) => t.teamId));
+    const visibleTeams =
+      assignedTeamIds.size > 0
+        ? activeTeams.filter((t) => assignedTeamIds.has(t.id))
+        : activeTeams;
+
+    return NextResponse.json({
+      teams: visibleTeams.map((t) => ({
+        id: t.id,
+        code: t.code,
+        name: t.name,
+        defaultPerihal: t.defaultPerihal,
+        description: t.description,
+        color: t.color,
+        formType: t.formType,
+        formTemplateId: t.formTemplateId,
+        formTemplateName: t.formTemplateName,
+        formSchema: t.linkedSchema ?? t.legacySchema ?? null,
+        isActive: t.isActive,
+        members: [],
+      })),
+    });
+  }
+
   const members = await db
     .select({
       teamId: teamMembers.teamId,
@@ -46,7 +100,19 @@ export async function GET() {
 
   return NextResponse.json({
     teams: allTeams.map((t) => ({
-      ...t,
+      id: t.id,
+      code: t.code,
+      name: t.name,
+      defaultPerihal: t.defaultPerihal,
+      description: t.description,
+      color: t.color,
+      formType: t.formType,
+      formTemplateId: t.formTemplateId,
+      formTemplateName: t.formTemplateName,
+      formSchema: t.linkedSchema ?? t.legacySchema ?? null,
+      isActive: t.isActive,
+      createdAt: t.createdAt,
+      updatedAt: t.updatedAt,
       members: byTeam.get(t.id) || [],
     })),
   });
@@ -81,6 +147,10 @@ export async function POST(req: Request) {
       );
     }
 
+    const resolvedFormType = parsed.data.formTemplateId
+      ? "CUSTOM_BUILDER"
+      : parsed.data.formType;
+
     const [created] = await db
       .insert(teams)
       .values({
@@ -89,10 +159,25 @@ export async function POST(req: Request) {
         defaultPerihal: parsed.data.defaultPerihal,
         description: parsed.data.description || null,
         color: parsed.data.color,
-        formType: parsed.data.formType,
+        formType: resolvedFormType,
+        formTemplateId:
+          resolvedFormType === "CUSTOM_BUILDER"
+            ? parsed.data.formTemplateId ?? null
+            : null,
+        formSchema: parsed.data.formSchema ?? null,
         isActive: true,
       })
       .returning();
+
+    await recordAuditLog({
+      actorId: currentUser.id,
+      actorUsername: currentUser.username,
+      action: "TEAM_CREATE",
+      targetType: "team",
+      targetId: created.id,
+      details: { code: created.code, name: created.name, formType: created.formType },
+      req,
+    });
 
     return NextResponse.json({ team: created }, { status: 201 });
   } catch (err) {

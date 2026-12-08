@@ -48,6 +48,7 @@ export async function POST(req: Request) {
       userId: user.id,
       username: user.username,
       role: user.role,
+      tokenVersion: user.tokenVersion,
     });
 
     return NextResponse.json({

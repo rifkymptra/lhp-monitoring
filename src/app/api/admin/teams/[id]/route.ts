@@ -4,13 +4,17 @@ import { z } from "zod";
 import { db } from "@/db";
 import { teamMembers, teams } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { recordAuditLog } from "@/lib/audit";
+import { isValidUuid } from "@/lib/security";
 
 const updateTeamSchema = z.object({
   name: z.string().trim().min(2).max(150).optional(),
   defaultPerihal: z.string().trim().min(3).optional(),
   description: z.string().trim().nullable().optional(),
   color: z.string().trim().optional(),
-  formType: z.enum(["STANDARD", "SPKRT_2027"]).optional(),
+  formType: z.enum(["STANDARD", "SPKRT_2027", "CUSTOM_BUILDER"]).optional(),
+  formTemplateId: z.string().uuid().nullable().optional(),
+  formSchema: z.record(z.string(), z.unknown()).nullable().optional(),
   isActive: z.boolean().optional(),
   members: z
     .array(
@@ -32,6 +36,9 @@ export async function PATCH(
   }
 
   const { id } = await context.params;
+  if (!isValidUuid(id)) {
+    return NextResponse.json({ error: "ID tim tidak valid" }, { status: 400 });
+  }
   try {
     const body = await req.json();
     const parsed = updateTeamSchema.safeParse(body);
@@ -51,6 +58,10 @@ export async function PATCH(
     if (parsed.data.color !== undefined) updateData.color = parsed.data.color;
     if (parsed.data.formType !== undefined)
       updateData.formType = parsed.data.formType;
+    if (parsed.data.formTemplateId !== undefined)
+      updateData.formTemplateId = parsed.data.formTemplateId;
+    if (parsed.data.formSchema !== undefined)
+      updateData.formSchema = parsed.data.formSchema;
     if (parsed.data.isActive !== undefined)
       updateData.isActive = parsed.data.isActive;
 
@@ -69,6 +80,21 @@ export async function PATCH(
       }
     }
 
+    await recordAuditLog({
+      actorId: currentUser.id,
+      actorUsername: currentUser.username,
+      action: "TEAM_UPDATE",
+      targetType: "team",
+      targetId: id,
+      details: {
+        formType: parsed.data.formType,
+        formTemplateId: parsed.data.formTemplateId,
+        isActive: parsed.data.isActive,
+        membersUpdated: parsed.data.members !== undefined,
+      },
+      req,
+    });
+
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("Update team error:", err);
@@ -80,7 +106,7 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _req: Request,
+  req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   const currentUser = await getCurrentUser();
@@ -89,8 +115,26 @@ export async function DELETE(
   }
 
   const { id } = await context.params;
+  if (!isValidUuid(id)) {
+    return NextResponse.json({ error: "ID tim tidak valid" }, { status: 400 });
+  }
   try {
-    await db.delete(teams).where(eq(teams.id, id));
+    const [deleted] = await db
+      .delete(teams)
+      .where(eq(teams.id, id))
+      .returning({ id: teams.id, code: teams.code, name: teams.name });
+
+    if (deleted) {
+      await recordAuditLog({
+        actorId: currentUser.id,
+        actorUsername: currentUser.username,
+        action: "TEAM_DELETE",
+        targetType: "team",
+        targetId: deleted.id,
+        details: { code: deleted.code, name: deleted.name },
+        req,
+      });
+    }
     return NextResponse.json({ ok: true });
   } catch {
     return NextResponse.json(

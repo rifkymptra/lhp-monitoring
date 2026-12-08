@@ -1,12 +1,43 @@
 import type { NextConfig } from "next";
 
+const securityHeaders = [
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "X-DNS-Prefetch-Control", value: "off" },
+  {
+    key: "Permissions-Policy",
+    value: "camera=(self), geolocation=(self), microphone=()",
+  },
+  ...(process.env.NODE_ENV === "production"
+    ? [
+        {
+          key: "Strict-Transport-Security",
+          value: "max-age=31536000; includeSubDomains",
+        },
+      ]
+    : []),
+];
+
 const nextConfig: NextConfig = {
-  // Standalone output makes Docker/VPS deployment in 2027 trivial
-  output: "standalone",
+  // Standalone output untuk Docker/VPS 2027; di Vercel pakai output native Vercel
+  output: process.env.VERCEL ? undefined : "standalone",
   images: {
     unoptimized: true,
   },
   serverExternalPackages: ["postgres"],
+  outputFileTracingIncludes: {
+    "/api/lhps/[id]/docx": ["./public/assets/**/*"],
+    "/api/lhps/[id]/pdf": ["./public/assets/**/*"],
+  },
+  async headers() {
+    return [
+      {
+        source: "/(.*)",
+        headers: securityHeaders,
+      },
+    ];
+  },
 };
 
 export default nextConfig;

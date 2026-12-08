@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { fieldPhotos, lhpPhotos, lhps } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { evaluateGpsStatus } from "@/lib/calendar-rules";
+import { isValidUuid } from "@/lib/security";
 
 const attachSchema = z.object({
   fieldPhotoIds: z.array(z.string().uuid()).min(1, "Pilih minimal 1 foto"),
@@ -20,6 +21,9 @@ export async function POST(
   }
 
   const { id: lhpId } = await context.params;
+  if (!isValidUuid(lhpId)) {
+    return NextResponse.json({ error: "ID LHP tidak valid" }, { status: 400 });
+  }
   const [lhp] = await db
     .select()
     .from(lhps)

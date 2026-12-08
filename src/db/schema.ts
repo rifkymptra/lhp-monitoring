@@ -58,6 +58,23 @@ export const users = pgTable("users", {
   signatureUrl: text("signature_url"),
   signaturePath: text("signature_path"),
   isActive: boolean("is_active").default(true).notNull(),
+  tokenVersion: integer("token_version").default(1).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+
+export const formTemplates = pgTable("form_templates", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  name: varchar("name", { length: 150 }).notNull(),
+  description: text("description"),
+  schema: jsonb("schema").notNull(),
+  createdById: uuid("created_by_id").references(() => users.id, {
+    onDelete: "set null",
+  }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
@@ -74,6 +91,10 @@ export const teams = pgTable("teams", {
   description: text("description"),
   color: varchar("color", { length: 20 }).default("#2563eb").notNull(),
   formType: varchar("form_type", { length: 40 }).default("STANDARD").notNull(),
+  formTemplateId: uuid("form_template_id").references(() => formTemplates.id, {
+    onDelete: "set null",
+  }),
+  formSchema: jsonb("form_schema"),
   isActive: boolean("is_active").default(true).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
@@ -241,6 +262,29 @@ export const appSettings = pgTable("app_settings", {
     .notNull(),
 });
 
+export const auditLogs = pgTable(
+  "audit_logs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    actorId: uuid("actor_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    actorUsername: varchar("actor_username", { length: 64 }).notNull(),
+    action: varchar("action", { length: 64 }).notNull(),
+    targetType: varchar("target_type", { length: 40 }).notNull(),
+    targetId: varchar("target_id", { length: 80 }),
+    details: jsonb("details"),
+    ipAddress: varchar("ip_address", { length: 64 }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("audit_logs_created_at_idx").on(table.createdAt),
+    index("audit_logs_actor_idx").on(table.actorId),
+  ]
+);
+
 // Relations
 export const usersRelations = relations(users, ({ many }) => ({
   teamMemberships: many(teamMembers),
@@ -320,6 +364,7 @@ export const calendarBlockUsersRelations = relations(
 );
 
 export type User = typeof users.$inferSelect;
+export type FormTemplate = typeof formTemplates.$inferSelect;
 export type Team = typeof teams.$inferSelect;
 export type TeamMember = typeof teamMembers.$inferSelect;
 export type Lhp = typeof lhps.$inferSelect;

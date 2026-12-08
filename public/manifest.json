@@ -7,11 +7,18 @@
   "background_color": "#f8fafc",
   "theme_color": "#0f4c81",
   "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/bps_logo.webp",
+      "sizes": "any",
+      "type": "image/webp"
+    }
+  ],
   "shortcuts": [
     {
       "name": "Jepret Bukti Lapangan",
       "short_name": "Jepret Foto",
-      "description": "Ambil foto lapangan + GPS langsung ke Bank Foto dalam 5 detik",
+      "description": "Ambil foto kegiatan langsung ke Bank Foto dalam 5 detik",
       "url": "/photos?capture=1"
     },
     {

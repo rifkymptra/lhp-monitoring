@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { lhpPhotos, lhps } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { evaluateGpsStatus } from "@/lib/calendar-rules";
+import { isValidUuid, validateImageMagicBytes } from "@/lib/security";
 import { uploadMediaFile } from "@/lib/storage";
 
 export async function POST(
@@ -16,6 +17,9 @@ export async function POST(
   }
 
   const { id: lhpId } = await context.params;
+  if (!isValidUuid(lhpId)) {
+    return NextResponse.json({ error: "ID LHP tidak valid" }, { status: 400 });
+  }
   const [lhp] = await db
     .select()
     .from(lhps)
@@ -39,18 +43,17 @@ export async function POST(
       );
     }
 
-    if (!file.type.startsWith("image/")) {
-      return NextResponse.json(
-        { error: "File harus berupa gambar" },
-        { status: 400 }
-      );
-    }
-
     if (file.size > 6 * 1024 * 1024) {
       return NextResponse.json(
         { error: "Ukuran foto maksimal 6MB setelah kompresi" },
         { status: 400 }
       );
+    }
+
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const verifiedImage = validateImageMagicBytes(buffer);
+    if (!verifiedImage.ok) {
+      return NextResponse.json({ error: verifiedImage.error }, { status: 400 });
     }
 
     const sourceRaw = String(formData.get("source") || "UPLOAD");
@@ -107,13 +110,11 @@ export async function POST(
       taskDate: lhp.taskDate,
     });
 
-    const buffer = Buffer.from(await file.arrayBuffer());
-    const ext = file.type === "image/png" ? "png" : "jpg";
     const uploaded = await uploadMediaFile(
       buffer,
       "lhp-photos",
-      file.type,
-      ext
+      verifiedImage.contentType,
+      verifiedImage.ext
     );
 
     const existingPhotos = await db

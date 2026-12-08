@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Compass, Lock, User, Loader2, ShieldCheck } from "lucide-react";
+import { Lock, User, Loader2, ShieldCheck } from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -39,8 +39,12 @@ export default function LoginPage() {
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-sky-950 via-blue-900 to-slate-900 px-4 py-10">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-sky-500/20 border border-sky-400/30 text-sky-300 mb-4 shadow-lg">
-            <Compass className="w-8 h-8" />
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-white/95 border border-white/40 p-2.5 mb-4 shadow-xl">
+            <img
+              src="/bps_logo.webp"
+              alt="Logo BPS"
+              className="w-full h-full object-contain"
+            />
           </div>
           <h1 className="text-3xl font-bold tracking-tight text-white">
             SIPANDU

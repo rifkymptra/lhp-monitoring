@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
   Briefcase,
@@ -8,11 +9,13 @@ import {
   Check,
   Crown,
   Download,
+  ExternalLink,
   KeyRound,
   Loader2,
   Plus,
   Save,
   Search,
+  Sparkles,
   Trash2,
   Upload,
   UserCheck,
@@ -21,6 +24,8 @@ import {
   X,
 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { useToast } from "@/components/ToastProvider";
+import type { CustomFormSchema } from "@/lib/custom-form";
 
 interface AdminUser {
   id: string;
@@ -46,6 +51,9 @@ interface AdminTeam {
   description: string | null;
   color: string;
   formType?: string;
+  formTemplateId?: string | null;
+  formTemplateName?: string | null;
+  formSchema?: CustomFormSchema | null;
   isActive: boolean;
   members: Array<{
     userId: string;
@@ -69,12 +77,21 @@ interface AdminBlock {
   targetUsers?: Array<{ id: string; name: string; username: string }>;
 }
 
+interface FormTemplateOption {
+  id: string;
+  name: string;
+  description: string | null;
+  schema: CustomFormSchema;
+}
+
 export default function AdminPage() {
+  const toast = useToast();
   const [tab, setTab] = useState<"users" | "teams" | "blocks" | "settings">(
     "users"
   );
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [teams, setTeams] = useState<AdminTeam[]>([]);
+  const [formTemplates, setFormTemplates] = useState<FormTemplateOption[]>([]);
   const [blocks, setBlocks] = useState<AdminBlock[]>([]);
   const [officeHead, setOfficeHead] = useState({
     headOfficeTitle: "Kepala BPS Kabupaten Garut",
@@ -101,7 +118,7 @@ export default function AdminPage() {
   const [submittingUser, setSubmittingUser] = useState(false);
   const submittingUserRef = useRef(false);
 
-  // --- Import CSV/Excel ---
+  // --- Import Excel ---
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<{
     total: number;
@@ -116,7 +133,7 @@ export default function AdminPage() {
     name: "",
     defaultPerihal: "",
     color: "#0284c7",
-    formType: "STANDARD" as "STANDARD" | "SPKRT_2027",
+    formSelection: "STANDARD", // "STANDARD" | "SPKRT_2027" | "TPL:<uuid>"
   });
   const [submittingTeam, setSubmittingTeam] = useState(false);
   const submittingTeamRef = useRef(false);
@@ -174,11 +191,12 @@ export default function AdminPage() {
   async function refreshAll() {
     setLoading(true);
     try {
-      const [uRes, tRes, bRes, sRes] = await Promise.all([
+      const [uRes, tRes, bRes, sRes, ftRes] = await Promise.all([
         fetch("/api/admin/users"),
         fetch("/api/admin/teams"),
         fetch("/api/admin/blocks"),
         fetch("/api/admin/settings"),
+        fetch("/api/admin/form-templates"),
       ]);
       if (uRes.ok) setUsers((await uRes.json()).users || []);
       if (tRes.ok) setTeams((await tRes.json()).teams || []);
@@ -187,6 +205,7 @@ export default function AdminPage() {
         const sd = await sRes.json();
         if (sd.settings) setOfficeHead(sd.settings);
       }
+      if (ftRes.ok) setFormTemplates((await ftRes.json()).templates || []);
     } finally {
       setLoading(false);
     }
@@ -199,6 +218,7 @@ export default function AdminPage() {
   function flash(msg: string) {
     setError("");
     setNotice(msg);
+    toast.success(msg);
     setTimeout(() => setNotice(""), 4000);
   }
 
@@ -249,8 +269,10 @@ export default function AdminPage() {
     const pw = prompt(
       `Masukkan password baru untuk ${u.name} (@${u.username}):`
     );
-    if (!pw || pw.length < 6) {
-      if (pw !== null) alert("Password minimal 6 karakter.");
+    if (!pw || pw.length < 5) {
+      if (pw !== null) {
+        toast.error("Password terlalu pendek", "Password minimal 5 karakter.");
+      }
       return;
     }
     const res = await fetch(`/api/admin/users/${u.id}`, {
@@ -296,9 +318,15 @@ export default function AdminPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Gagal import file");
+        const msg = data.error || "Gagal import file";
+        setError(msg);
+        toast.error("Import Excel gagal", msg);
       } else {
         setImportResult(data);
+        toast.success(
+          `Import Excel selesai (${data.created} akun dibuat)`,
+          `${data.skipped} dilewati · ${data.errors?.length ?? 0} gagal dari ${data.total} baris.`
+        );
         refreshAll();
       }
     } finally {
@@ -306,20 +334,12 @@ export default function AdminPage() {
     }
   }
 
-  function downloadCsvTemplate() {
-    const csv = [
-      "username,password,nama,nip,jabatan,role,tim",
-      "budi.santoso,Sipandu2026!,Budi Santoso,199001012015011001,Statistisi Muda,PEGAWAI,SPKRT:LEADER;SE2026",
-      "siti.rahma,Sipandu2026!,Siti Rahmawati,199505122020122003,Statistisi Pertama,PEGAWAI,SPKRT",
-      "kepala.bps,Sipandu2026!,Kepala BPS Kabupaten Garut,197501011999031002,Kepala BPS,PIMPINAN,",
-    ].join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "template-import-pegawai-sipandu.csv";
-    a.click();
-    URL.revokeObjectURL(url);
+  function downloadExcelTemplate() {
+    toast.info(
+      "Mengunduh template Excel...",
+      "template-import-pegawai-sipandu.xlsx"
+    );
+    window.location.href = "/api/admin/users/import/template";
   }
 
   // --- TEAMS ---
@@ -331,10 +351,23 @@ export default function AdminPage() {
     setError("");
 
     try {
+      const isTpl = newTeam.formSelection.startsWith("TPL:");
+      const formType = isTpl
+        ? "CUSTOM_BUILDER"
+        : (newTeam.formSelection as "STANDARD" | "SPKRT_2027");
+      const formTemplateId = isTpl ? newTeam.formSelection.slice(4) : null;
+
       const res = await fetch("/api/admin/teams", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(newTeam),
+        body: JSON.stringify({
+          code: newTeam.code,
+          name: newTeam.name,
+          defaultPerihal: newTeam.defaultPerihal,
+          color: newTeam.color,
+          formType,
+          formTemplateId,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -346,7 +379,7 @@ export default function AdminPage() {
         name: "",
         defaultPerihal: "",
         color: "#0284c7",
-        formType: "STANDARD",
+        formSelection: "STANDARD",
       });
       flash(`Tim ${data.team.code} berhasil dibuat.`);
       refreshAll();
@@ -356,17 +389,23 @@ export default function AdminPage() {
     }
   }
 
-  async function handleChangeTeamFormType(
+  async function handleChangeTeamFormSelection(
     teamId: string,
-    formType: "STANDARD" | "SPKRT_2027"
+    selection: string
   ) {
+    const isTpl = selection.startsWith("TPL:");
+    const formType = isTpl
+      ? "CUSTOM_BUILDER"
+      : (selection as "STANDARD" | "SPKRT_2027");
+    const formTemplateId = isTpl ? selection.slice(4) : null;
+
     const res = await fetch(`/api/admin/teams/${teamId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ formType }),
+      body: JSON.stringify({ formType, formTemplateId }),
     });
     if (res.ok) {
-      flash("Tipe form tim berhasil diperbarui.");
+      flash("Template form untuk tim berhasil diperbarui.");
       refreshAll();
     }
   }
@@ -605,12 +644,21 @@ export default function AdminPage() {
         onCancel={() => setConfirmState(null)}
       />
 
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Panel Admin</h1>
-        <p className="text-sm text-slate-500 mt-0.5">
-          Kelola akun pegawai, import massal CSV/Excel, tim kegiatan, dan
-          penandaan peringatan kalender.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Panel Admin</h1>
+          <p className="text-sm text-slate-500 mt-0.5">
+            Kelola akun pegawai, import massal Excel, tim kegiatan, template
+            form, dan penandaan kalender.
+          </p>
+        </div>
+        <Link
+          href="/admin/forms"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-xs self-start transition"
+        >
+          <Sparkles className="w-4 h-4" />
+          Perpustakaan Template Form ({formTemplates.length})
+        </Link>
       </div>
 
       {/* Tabs */}
@@ -669,7 +717,7 @@ export default function AdminPage() {
         </div>
       ) : null}
 
-      {/* TAB 1: PEGAWAI & IMPORT CSV/EXCEL */}
+      {/* TAB 1: PEGAWAI & IMPORT EXCEL */}
       {!loading && tab === "users" && (
         <div className="space-y-6">
           {/* Import Massal Card */}
@@ -678,7 +726,7 @@ export default function AdminPage() {
               <div>
                 <h2 className="font-bold text-slate-900 flex items-center gap-2">
                   <Upload className="w-4 h-4 text-sky-700" />
-                  Import Massal Pegawai (CSV / Excel)
+                  Import Massal Pegawai (Excel .xlsx)
                 </h2>
                 <p className="text-xs text-slate-600 mt-0.5">
                   Kolom:{" "}
@@ -689,11 +737,11 @@ export default function AdminPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={downloadCsvTemplate}
+                  onClick={downloadExcelTemplate}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-sky-200 text-xs font-semibold text-sky-800 hover:bg-sky-100 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  Download Template CSV
+                  Download Template Excel
                 </button>
                 <label className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-semibold cursor-pointer">
                   {importing ? (
@@ -701,10 +749,10 @@ export default function AdminPage() {
                   ) : (
                     <Upload className="w-3.5 h-3.5" />
                   )}
-                  Upload CSV / Excel
+                  Upload Excel (.xlsx)
                   <input
                     type="file"
-                    accept=".csv,.xlsx,.xls"
+                    accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                     className="hidden"
                     disabled={importing}
                     onChange={(e) => {
@@ -750,7 +798,7 @@ export default function AdminPage() {
             <div className="grid sm:grid-cols-3 gap-3">
               <input
                 type="text"
-                placeholder="Username (tanpa spasi) *"
+                placeholder="Username (min 5 karakter, tanpa spasi) *"
                 value={newUser.username}
                 onChange={(e) =>
                   setNewUser({ ...newUser, username: e.target.value })
@@ -760,7 +808,7 @@ export default function AdminPage() {
               />
               <input
                 type="text"
-                placeholder="Password awal (min 6 char) *"
+                placeholder="Password awal (min 5 karakter) *"
                 value={newUser.password}
                 onChange={(e) =>
                   setNewUser({ ...newUser, password: e.target.value })
@@ -1001,19 +1049,28 @@ export default function AdminPage() {
                 className="sm:col-span-2 rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
               <select
-                value={newTeam.formType}
+                value={newTeam.formSelection}
                 onChange={(e) =>
                   setNewTeam({
                     ...newTeam,
-                    formType: e.target.value as "STANDARD" | "SPKRT_2027",
+                    formSelection: e.target.value,
                   })
                 }
                 className="rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
               >
-                <option value="STANDARD">Tipe Form: Standar (Narasi Bebas)</option>
+                <option value="STANDARD">Form: Standar (Narasi Bebas)</option>
                 <option value="SPKRT_2027">
-                  Tipe Form: Kuesioner SPKRT 2027
+                  Form: Kuesioner Resmi SPKRT 2027
                 </option>
+                {formTemplates.length > 0 && (
+                  <optgroup label="Template Form Buatan Sendiri">
+                    {formTemplates.map((ft) => (
+                      <option key={ft.id} value={`TPL:${ft.id}`}>
+                        Template: {ft.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </div>
             <button
@@ -1052,21 +1109,42 @@ export default function AdminPage() {
                         </span>
                         <h3 className="font-bold text-slate-900">{t.name}</h3>
                         <select
-                          value={t.formType || "STANDARD"}
+                          value={
+                            t.formType === "CUSTOM_BUILDER" && t.formTemplateId
+                              ? `TPL:${t.formTemplateId}`
+                              : t.formType === "SPKRT_2027"
+                                ? "SPKRT_2027"
+                                : "STANDARD"
+                          }
                           onChange={(e) =>
-                            handleChangeTeamFormType(
-                              t.id,
-                              e.target.value as "STANDARD" | "SPKRT_2027"
-                            )
+                            handleChangeTeamFormSelection(t.id, e.target.value)
                           }
                           className="rounded-lg border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-900 cursor-pointer"
-                          title="Tipe Form Pengisian LHP"
+                          title="Pilih Template Form Pengisian LHP"
                         >
                           <option value="STANDARD">Form: Standar</option>
                           <option value="SPKRT_2027">
-                            Form: Kuesioner SPKRT 2027
+                            Form: Resmi SPKRT 2027
                           </option>
+                          {formTemplates.length > 0 && (
+                            <optgroup label="Template Form Buatan Sendiri">
+                              {formTemplates.map((ft) => (
+                                <option key={ft.id} value={`TPL:${ft.id}`}>
+                                  Template: {ft.name}
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
                         </select>
+                        {t.formType === "CUSTOM_BUILDER" && t.formTemplateId && (
+                          <Link
+                            href={`/admin/forms/${t.formTemplateId}`}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-indigo-800 text-[11px] font-bold"
+                          >
+                            Edit Template
+                            <ExternalLink className="w-3 h-3" />
+                          </Link>
+                        )}
                         <span className="text-xs text-slate-500">
                           ({memberCount} pegawai · {leaders.length} ketua)
                         </span>

@@ -3,9 +3,11 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { calendarBlocks } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { recordAuditLog } from "@/lib/audit";
+import { isValidUuid } from "@/lib/security";
 
 export async function DELETE(
-  _req: Request,
+  req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   const currentUser = await getCurrentUser();
@@ -14,6 +16,19 @@ export async function DELETE(
   }
 
   const { id } = await context.params;
+  if (!isValidUuid(id)) {
+    return NextResponse.json({ error: "ID penanda tidak valid" }, { status: 400 });
+  }
   await db.delete(calendarBlocks).where(eq(calendarBlocks.id, id));
+
+  await recordAuditLog({
+    actorId: currentUser.id,
+    actorUsername: currentUser.username,
+    action: "BLOCK_DELETE",
+    targetType: "calendar_block",
+    targetId: id,
+    req,
+  });
+
   return NextResponse.json({ ok: true });
 }

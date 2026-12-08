@@ -83,22 +83,86 @@ export function MonitoringMap({ pins }: { pins: MapPinItem[] }) {
           ? "GPS Terverifikasi"
           : "Tanggal Foto Berbeda";
 
-      const escapedName = pin.userName.replace(/</g, "&lt;");
-      const escapedDest = pin.destination.replace(/</g, "&lt;");
+      // Bangun elemen DOM popup secara aman (textContent, bebas XSS)
+      const popupEl = document.createElement("div");
+      popupEl.style.width = "220px";
+      popupEl.style.fontFamily = "sans-serif";
+      popupEl.style.fontSize = "12px";
 
-      marker.bindPopup(`
-        <div style="width:220px;font-family:sans-serif;font-size:12px;">
-          <img src="${pin.imageUrl}" style="width:100%;height:110px;object-fit:cover;border-radius:8px;margin-bottom:6px;" />
-          <div style="font-weight:700;color:#0f172a;">${escapedName}</div>
-          <div style="color:#475569;margin-top:2px;"><b>${pin.teamCode}</b> · ${pin.taskDate}</div>
-          <div style="color:#334155;margin-top:2px;">Tujuan: ${escapedDest}</div>
-          <div style="margin-top:4px;font-size:11px;font-weight:600;color:${color};">${statusLabel}</div>
-          <div style="margin-top:6px;display:flex;gap:8px;">
-            <a href="/lhp/${pin.lhpId}" style="color:#0369a1;font-weight:700;text-decoration:underline;">Detail LHP</a>
-            <a href="https://www.google.com/maps?q=${pin.latitude},${pin.longitude}" target="_blank" rel="noreferrer" style="color:#059669;font-weight:700;text-decoration:underline;">Google Maps</a>
-          </div>
-        </div>
-      `);
+      const isSafeImg =
+        pin.imageUrl.startsWith("/api/media/") ||
+        pin.imageUrl.startsWith("/uploads/") ||
+        pin.imageUrl.startsWith("https://");
+      if (isSafeImg) {
+        const imgEl = document.createElement("img");
+        imgEl.src = pin.imageUrl;
+        imgEl.alt = "Foto dokumentasi";
+        imgEl.style.width = "100%";
+        imgEl.style.height = "110px";
+        imgEl.style.objectFit = "cover";
+        imgEl.style.borderRadius = "8px";
+        imgEl.style.marginBottom = "6px";
+        popupEl.appendChild(imgEl);
+      }
+
+      const nameEl = document.createElement("div");
+      nameEl.style.fontWeight = "700";
+      nameEl.style.color = "#0f172a";
+      nameEl.textContent = pin.userName;
+      popupEl.appendChild(nameEl);
+
+      const metaEl = document.createElement("div");
+      metaEl.style.color = "#475569";
+      metaEl.style.marginTop = "2px";
+      const codeBold = document.createElement("b");
+      codeBold.textContent = pin.teamCode;
+      metaEl.appendChild(codeBold);
+      metaEl.appendChild(document.createTextNode(` · ${pin.taskDate}`));
+      popupEl.appendChild(metaEl);
+
+      const destEl = document.createElement("div");
+      destEl.style.color = "#334155";
+      destEl.style.marginTop = "2px";
+      destEl.textContent = `Tujuan: ${pin.destination}`;
+      popupEl.appendChild(destEl);
+
+      const statusEl = document.createElement("div");
+      statusEl.style.marginTop = "4px";
+      statusEl.style.fontSize = "11px";
+      statusEl.style.fontWeight = "600";
+      statusEl.style.color = color;
+      statusEl.textContent = statusLabel;
+      popupEl.appendChild(statusEl);
+
+      const linksEl = document.createElement("div");
+      linksEl.style.marginTop = "6px";
+      linksEl.style.display = "flex";
+      linksEl.style.gap = "8px";
+
+      const lhpLink = document.createElement("a");
+      lhpLink.href = `/lhp/${encodeURIComponent(pin.lhpId)}`;
+      lhpLink.style.color = "#0369a1";
+      lhpLink.style.fontWeight = "700";
+      lhpLink.style.textDecoration = "underline";
+      lhpLink.textContent = "Detail LHP";
+      linksEl.appendChild(lhpLink);
+
+      const latNum = Number(pin.latitude);
+      const lngNum = Number(pin.longitude);
+      if (Number.isFinite(latNum) && Number.isFinite(lngNum)) {
+        const mapsLink = document.createElement("a");
+        mapsLink.href = `https://www.google.com/maps?q=${latNum},${lngNum}`;
+        mapsLink.target = "_blank";
+        mapsLink.rel = "noopener noreferrer";
+        mapsLink.style.color = "#059669";
+        mapsLink.style.fontWeight = "700";
+        mapsLink.style.textDecoration = "underline";
+        mapsLink.textContent = "Google Maps";
+        linksEl.appendChild(mapsLink);
+      }
+
+      popupEl.appendChild(linksEl);
+      marker.bindPopup(popupEl);
 
       marker.addTo(layer);
       bounds.push([pin.latitude, pin.longitude]);

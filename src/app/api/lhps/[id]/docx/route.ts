@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { lhpPhotos, lhps, teams, users } from "@/db/schema";
+import { formTemplates, lhpPhotos, lhps, teams, users } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { isValidUuid } from "@/lib/security";
 import { generateLhpDocxBuffer } from "@/lib/lhp-docx";
 import { getOfficeHeadSettings } from "@/lib/settings";
 import type { Spkrt2027FormData } from "@/lib/spkrt-form";
+import type { CustomFormSchema, CustomFormValues } from "@/lib/custom-form";
 
 export async function GET(
   req: Request,
@@ -17,6 +19,9 @@ export async function GET(
   }
 
   const { id } = await context.params;
+  if (!isValidUuid(id)) {
+    return NextResponse.json({ error: "ID LHP tidak valid" }, { status: 400 });
+  }
   const { searchParams } = new URL(req.url);
   const mode = searchParams.get("mode") === "full" ? "full" : "lhp";
 
@@ -36,10 +41,13 @@ export async function GET(
       teamCode: teams.code,
       teamName: teams.name,
       teamFormType: teams.formType,
+      linkedFormSchema: formTemplates.schema,
+      legacyFormSchema: teams.formSchema,
     })
     .from(lhps)
     .innerJoin(users, eq(lhps.userId, users.id))
     .innerJoin(teams, eq(lhps.teamId, teams.id))
+    .leftJoin(formTemplates, eq(teams.formTemplateId, formTemplates.id))
     .where(eq(lhps.id, id))
     .limit(1);
 
@@ -79,7 +87,11 @@ export async function GET(
     userNip: row.userNip,
     teamName: row.teamName,
     teamFormType: row.teamFormType,
-    formData: (row.formData as Spkrt2027FormData | null) || null,
+    teamFormSchema:
+      ((row.linkedFormSchema ?? row.legacyFormSchema) as CustomFormSchema | null) ||
+      null,
+    formData:
+      (row.formData as Spkrt2027FormData | CustomFormValues | null) || null,
     officeHead,
     mode,
     signatureUrl: row.signatureUrl,

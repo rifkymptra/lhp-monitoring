@@ -5,15 +5,16 @@ import { z } from "zod";
 import { db } from "@/db";
 import { teamMembers, teams, users } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { recordAuditLog } from "@/lib/audit";
 
 const createUserSchema = z.object({
   username: z
     .string()
     .trim()
-    .min(3, "Username minimal 3 karakter")
+    .min(5, "Username minimal 5 karakter")
     .max(64)
     .regex(/^[a-zA-Z0-9._-]+$/, "Username hanya boleh huruf, angka, titik, underscore, strip"),
-  password: z.string().min(6, "Password minimal 6 karakter"),
+  password: z.string().min(5, "Password minimal 5 karakter"),
   name: z.string().trim().min(2, "Nama wajib diisi").max(150),
   nip: z.string().trim().max(40).optional().nullable(),
   jabatan: z.string().trim().max(120).optional().nullable(),
@@ -137,6 +138,16 @@ export async function POST(req: Request) {
         )
         .onConflictDoNothing();
     }
+
+    await recordAuditLog({
+      actorId: currentUser.id,
+      actorUsername: currentUser.username,
+      action: "USER_CREATE",
+      targetType: "user",
+      targetId: created.id,
+      details: { username: created.username, name: created.name, role: created.role },
+      req,
+    });
 
     return NextResponse.json({ user: created }, { status: 201 });
   } catch (err) {

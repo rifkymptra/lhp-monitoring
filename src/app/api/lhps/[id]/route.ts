@@ -4,10 +4,12 @@ import { z } from "zod";
 import { db } from "@/db";
 import { fieldPhotos, lhpPhotos, lhps, teams, users } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { recordAuditLog } from "@/lib/audit";
 import {
   evaluateGpsStatus,
   validateLhpDateForUser,
 } from "@/lib/calendar-rules";
+import { isValidUuid } from "@/lib/security";
 import { deleteMediaFile } from "@/lib/storage";
 
 const updateLhpSchema = z.object({
@@ -88,6 +90,9 @@ export async function GET(
   }
 
   const { id } = await context.params;
+  if (!isValidUuid(id)) {
+    return NextResponse.json({ error: "ID LHP tidak valid" }, { status: 400 });
+  }
   const result = await fetchLhpWithAccessCheck(id, currentUser);
   if (result.status === 404) {
     return NextResponse.json({ error: "LHP tidak ditemukan" }, { status: 404 });
@@ -109,6 +114,9 @@ export async function PATCH(
   }
 
   const { id } = await context.params;
+  if (!isValidUuid(id)) {
+    return NextResponse.json({ error: "ID LHP tidak valid" }, { status: 400 });
+  }
   const [existing] = await db
     .select()
     .from(lhps)
@@ -135,6 +143,32 @@ export async function PATCH(
     const d = parsed.data;
     const targetDate = d.taskDate ?? existing.taskDate;
     const targetTeamId = d.teamId ?? existing.teamId;
+
+    if (d.teamId && d.teamId !== existing.teamId) {
+      const [targetTeam] = await db
+        .select({ id: teams.id, isActive: teams.isActive })
+        .from(teams)
+        .where(eq(teams.id, d.teamId))
+        .limit(1);
+
+      if (!targetTeam || !targetTeam.isActive) {
+        return NextResponse.json(
+          { error: "Tim/kegiatan tidak ditemukan atau sudah dinonaktifkan" },
+          { status: 400 }
+        );
+      }
+
+      if (
+        currentUser.role !== "ADMIN" &&
+        currentUser.teams.length > 0 &&
+        !currentUser.teams.some((t) => t.teamId === d.teamId)
+      ) {
+        return NextResponse.json(
+          { error: "Anda tidak terdaftar pada tim/kegiatan tersebut" },
+          { status: 403 }
+        );
+      }
+    }
 
     if (targetDate !== existing.taskDate || targetTeamId !== existing.teamId) {
       const check = await validateLhpDateForUser({
@@ -198,7 +232,7 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _req: Request,
+  req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   const currentUser = await getCurrentUser();
@@ -207,6 +241,9 @@ export async function DELETE(
   }
 
   const { id } = await context.params;
+  if (!isValidUuid(id)) {
+    return NextResponse.json({ error: "ID LHP tidak valid" }, { status: 400 });
+  }
   const [existing] = await db
     .select()
     .from(lhps)
@@ -226,6 +263,21 @@ export async function DELETE(
     .where(eq(lhpPhotos.lhpId, id));
 
   await db.delete(lhps).where(eq(lhps.id, id));
+
+  await recordAuditLog({
+    actorId: currentUser.id,
+    actorUsername: currentUser.username,
+    action: "LHP_DELETE",
+    targetType: "lhp",
+    targetId: id,
+    details: {
+      ownerUserId: existing.userId,
+      teamId: existing.teamId,
+      taskDate: existing.taskDate,
+      destination: existing.destination,
+    },
+    req,
+  });
 
   for (const p of photos) {
     const [stillInBank, stillInLhp] = await Promise.all([

@@ -3,6 +3,7 @@ import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { fieldPhotos, lhps } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { validateImageMagicBytes } from "@/lib/security";
 import { uploadMediaFile } from "@/lib/storage";
 
 export async function GET() {
@@ -51,18 +52,17 @@ export async function POST(req: Request) {
       );
     }
 
-    if (!file.type.startsWith("image/")) {
-      return NextResponse.json(
-        { error: "File harus berupa gambar" },
-        { status: 400 }
-      );
-    }
-
     if (file.size > 6 * 1024 * 1024) {
       return NextResponse.json(
         { error: "Ukuran foto maksimal 6MB setelah kompresi" },
         { status: 400 }
       );
+    }
+
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const verifiedImage = validateImageMagicBytes(buffer);
+    if (!verifiedImage.ok) {
+      return NextResponse.json({ error: verifiedImage.error }, { status: 400 });
     }
 
     const note = String(formData.get("note") || "").trim().slice(0, 255) || null;
@@ -111,13 +111,11 @@ export async function POST(req: Request) {
       }
     }
 
-    const buffer = Buffer.from(await file.arrayBuffer());
-    const ext = file.type === "image/png" ? "png" : "jpg";
     const uploaded = await uploadMediaFile(
       buffer,
       "lhp-photos",
-      file.type,
-      ext
+      verifiedImage.contentType,
+      verifiedImage.ext
     );
 
     const [created] = await db

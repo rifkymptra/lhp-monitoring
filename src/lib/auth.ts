@@ -66,6 +66,12 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
 
   if (!user || !user.isActive) return null;
 
+  // Tolak token lama jika password atau role pengguna sudah diubah (tokenVersion naik)
+  const payloadTokenVersion = payload.tokenVersion ?? 1;
+  if (payloadTokenVersion !== user.tokenVersion) {
+    return null;
+  }
+
   const memberships = await db
     .select({
       teamId: teams.id,

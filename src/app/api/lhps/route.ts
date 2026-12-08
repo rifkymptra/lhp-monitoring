@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
-import { desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, lte, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { lhpPhotos, lhps, teams } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { validateLhpDateForUser } from "@/lib/calendar-rules";
+import { isValidUuid } from "@/lib/security";
 
 const createLhpSchema = z.object({
   teamId: z.string().uuid("Pilih tim/kegiatan"),
@@ -18,11 +19,120 @@ const createLhpSchema = z.object({
   status: z.enum(["DRAFT", "FINAL"]).default("DRAFT"),
 });
 
-export async function GET() {
+/**
+ * GET /api/lhps?page=1&pageSize=10&status=ALL|DRAFT|FINAL&teamId=...&month=YYYY-MM&search=...
+ * Mendukung server-side pagination, filter, pencarian, plus ringkasan KPI keseluruhan milik user.
+ */
+export async function GET(req: Request) {
   const currentUser = await getCurrentUser();
   if (!currentUser) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  const { searchParams } = new URL(req.url);
+  const page = Math.max(1, Number(searchParams.get("page")) || 1);
+  const pageSize = Math.min(
+    50,
+    Math.max(1, Number(searchParams.get("pageSize")) || 10)
+  );
+  const statusFilter = (searchParams.get("status") || "ALL").toUpperCase();
+  const teamIdFilter = searchParams.get("teamId") || "";
+  const monthFilter = searchParams.get("month") || "";
+  const search = (searchParams.get("search") || "").trim();
+
+  // 1. Hitung ringkasan KPI keseluruhan milik user (tanpa dipotong pagination)
+  const allUserLhps = await db
+    .select({
+      id: lhps.id,
+      status: lhps.status,
+      teamId: lhps.teamId,
+      teamCode: teams.code,
+      teamName: teams.name,
+    })
+    .from(lhps)
+    .innerJoin(teams, eq(lhps.teamId, teams.id))
+    .where(eq(lhps.userId, currentUser.id));
+
+  const allIds = allUserLhps.map((r) => r.id);
+  const verifiedPhotos =
+    allIds.length > 0
+      ? await db
+          .select({ lhpId: lhpPhotos.lhpId })
+          .from(lhpPhotos)
+          .where(
+            and(
+              inArray(lhpPhotos.lhpId, allIds),
+              eq(lhpPhotos.gpsStatus, "VERIFIED")
+            )
+          )
+      : [];
+  const verifiedLhpIds = new Set(verifiedPhotos.map((p) => p.lhpId));
+
+  const summary = {
+    total: allUserLhps.length,
+    final: allUserLhps.filter((l) => l.status === "FINAL").length,
+    draft: allUserLhps.filter((l) => l.status === "DRAFT").length,
+    verified: allUserLhps.filter((l) => verifiedLhpIds.has(l.id)).length,
+  };
+
+  // Daftar tim unik yang pernah digunakan user (untuk dropdown filter Beranda)
+  const usedTeamsMap = new Map<
+    string,
+    { id: string; code: string; name: string }
+  >();
+  for (const r of allUserLhps) {
+    if (!usedTeamsMap.has(r.teamId)) {
+      usedTeamsMap.set(r.teamId, {
+        id: r.teamId,
+        code: r.teamCode,
+        name: r.teamName,
+      });
+    }
+  }
+
+  // 2. Bangun kondisi filter untuk query paginated
+  const conditions = [eq(lhps.userId, currentUser.id)];
+
+  if (statusFilter === "DRAFT" || statusFilter === "FINAL") {
+    conditions.push(eq(lhps.status, statusFilter));
+  }
+
+  if (teamIdFilter && isValidUuid(teamIdFilter)) {
+    conditions.push(eq(lhps.teamId, teamIdFilter));
+  }
+
+  if (monthFilter && /^\d{4}-\d{2}$/.test(monthFilter)) {
+    const [y, m] = monthFilter.split("-").map(Number);
+    const firstDay = `${y}-${String(m).padStart(2, "0")}-01`;
+    const lastDayNum = new Date(y, m, 0).getDate();
+    const lastDay = `${y}-${String(m).padStart(2, "0")}-${String(lastDayNum).padStart(2, "0")}`;
+    conditions.push(gte(lhps.taskDate, firstDay), lte(lhps.taskDate, lastDay));
+  }
+
+  if (search) {
+    const pattern = `%${search}%`;
+    const searchCond = or(
+      ilike(lhps.destination, pattern),
+      ilike(lhps.perihal, pattern),
+      ilike(teams.name, pattern),
+      ilike(teams.code, pattern)
+    );
+    if (searchCond) conditions.push(searchCond);
+  }
+
+  const whereClause = and(...conditions);
+
+  // Hitung total baris setelah filter
+  const [countRow] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(lhps)
+    .innerJoin(teams, eq(lhps.teamId, teams.id))
+    .where(whereClause);
+
+  const totalFiltered = countRow?.count ?? 0;
+  const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const offset = (safePage - 1) * pageSize;
 
   const rows = await db
     .select({
@@ -43,8 +153,10 @@ export async function GET() {
     })
     .from(lhps)
     .innerJoin(teams, eq(lhps.teamId, teams.id))
-    .where(eq(lhps.userId, currentUser.id))
-    .orderBy(desc(lhps.taskDate), desc(lhps.createdAt));
+    .where(whereClause)
+    .orderBy(desc(lhps.taskDate), desc(lhps.createdAt))
+    .limit(pageSize)
+    .offset(offset);
 
   const lhpIds = rows.map((r) => r.id);
   const photos =
@@ -69,6 +181,14 @@ export async function GET() {
         (a, b) => a.sortOrder - b.sortOrder
       ),
     })),
+    summary,
+    teams: Array.from(usedTeamsMap.values()),
+    pagination: {
+      page: safePage,
+      pageSize,
+      totalItems: totalFiltered,
+      totalPages,
+    },
   });
 }
 
@@ -90,7 +210,32 @@ export async function POST(req: Request) {
 
     const d = parsed.data;
 
-    // Pastikan aturan 1 hari = 1 LHP + blokir kalender Admin
+    // Pastikan tim ada & aktif, serta pegawai berhak membuat LHP pada tim tsb
+    const [targetTeam] = await db
+      .select({ id: teams.id, isActive: teams.isActive })
+      .from(teams)
+      .where(eq(teams.id, d.teamId))
+      .limit(1);
+
+    if (!targetTeam || !targetTeam.isActive) {
+      return NextResponse.json(
+        { error: "Tim/kegiatan tidak ditemukan atau sudah dinonaktifkan" },
+        { status: 400 }
+      );
+    }
+
+    if (
+      currentUser.role !== "ADMIN" &&
+      currentUser.teams.length > 0 &&
+      !currentUser.teams.some((t) => t.teamId === d.teamId)
+    ) {
+      return NextResponse.json(
+        { error: "Anda tidak terdaftar pada tim/kegiatan tersebut" },
+        { status: 403 }
+      );
+    }
+
+    // Pastikan aturan 1 hari = 1 LHP
     const check = await validateLhpDateForUser({
       userId: currentUser.id,
       taskDate: d.taskDate,

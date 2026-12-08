@@ -4,11 +4,17 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
+  CalendarDays,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Download,
+  Eye,
   FilePlus2,
   Loader2,
+  MapPin,
+  Users,
 } from "lucide-react";
 import { formatIndonesianDate } from "@/lib/utils";
 
@@ -21,6 +27,23 @@ interface CalendarLhp {
   teamCode: string;
   teamName: string;
   teamColor: string;
+}
+
+interface TeamCalendarLhp extends CalendarLhp {
+  userId: string;
+  userName: string;
+  username: string;
+  teamId: string;
+  teamFormType?: string;
+  gpsStatus: "VERIFIED" | "DATE_MISMATCH" | "NO_GPS";
+  photoCount: number;
+}
+
+interface TeamOption {
+  id: string;
+  code: string;
+  name: string;
+  color: string;
 }
 
 interface CalendarBlock {
@@ -57,16 +80,43 @@ export default function CalendarPage() {
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1); // 1-12
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+
+  // Tab: Kalender Saya vs Kalender Tim (khusus Admin, Pimpinan, Ketua Tim)
+  const [canMonitor, setCanMonitor] = useState(false);
+  const [mode, setMode] = useState<"personal" | "team">("personal");
+
+  // Data Kalender Saya
   const [lhps, setLhps] = useState<CalendarLhp[]>([]);
   const [blocks, setBlocks] = useState<CalendarBlock[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [loadingPersonal, setLoadingPersonal] = useState(true);
+
+  // Data Kalender Tim
+  const [teamOptions, setTeamOptions] = useState<TeamOption[]>([]);
+  const [selectedTeamId, setSelectedTeamId] = useState("");
+  const [teamLhps, setTeamLhps] = useState<TeamCalendarLhp[]>([]);
+  const [teamBlocks, setTeamBlocks] = useState<CalendarBlock[]>([]);
+  const [loadingTeam, setLoadingTeam] = useState(false);
 
   const monthKey = `${year}-${String(month).padStart(2, "0")}`;
 
+  // Cek hak akses monitor (Admin / Pimpinan / Ketua Tim)
   useEffect(() => {
+    fetch("/api/auth/me")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.user?.canMonitor) {
+          setCanMonitor(true);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Load Kalender Saya
+  useEffect(() => {
+    if (mode !== "personal") return;
     let active = true;
-    setLoading(true);
+    setLoadingPersonal(true);
     fetch(`/api/calendar?month=${monthKey}`)
       .then((r) => r.json())
       .then((data) => {
@@ -75,12 +125,36 @@ export default function CalendarPage() {
         setBlocks(data.blocks || []);
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) setLoadingPersonal(false);
       });
     return () => {
       active = false;
     };
-  }, [monthKey]);
+  }, [monthKey, mode]);
+
+  // Load Kalender Tim
+  useEffect(() => {
+    if (mode !== "team" || !canMonitor) return;
+    let active = true;
+    setLoadingTeam(true);
+    const params = new URLSearchParams({ month: monthKey });
+    if (selectedTeamId) params.set("teamId", selectedTeamId);
+
+    fetch(`/api/calendar/team?${params.toString()}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (!active) return;
+        setTeamOptions(data.teams || []);
+        setTeamLhps(data.lhps || []);
+        setTeamBlocks(data.blocks || []);
+      })
+      .finally(() => {
+        if (active) setLoadingTeam(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [monthKey, selectedTeamId, mode, canMonitor]);
 
   function prevMonth() {
     if (month === 1) {
@@ -102,6 +176,13 @@ export default function CalendarPage() {
     setSelectedDate(null);
   }
 
+  function goToToday() {
+    const t = new Date();
+    setYear(t.getFullYear());
+    setMonth(t.getMonth() + 1);
+    setSelectedDate(null);
+  }
+
   const firstWeekday = new Date(year, month - 1, 1).getDay();
   const daysInMonth = new Date(year, month, 0).getDate();
 
@@ -110,8 +191,18 @@ export default function CalendarPage() {
     lhpByDate.set(l.taskDate, l);
   }
 
+  const teamLhpsByDate = new Map<string, TeamCalendarLhp[]>();
+  for (const tl of teamLhps) {
+    const arr = teamLhpsByDate.get(tl.taskDate) || [];
+    arr.push(tl);
+    teamLhpsByDate.set(tl.taskDate, arr);
+  }
+
+  const activeBlocks = mode === "personal" ? blocks : teamBlocks;
   function getBlocksForDate(dateStr: string) {
-    return blocks.filter((b) => b.startDate <= dateStr && b.endDate >= dateStr);
+    return activeBlocks.filter(
+      (b) => b.startDate <= dateStr && b.endDate >= dateStr
+    );
   }
 
   const cells: Array<{ day: number | null; dateStr: string | null }> = [];
@@ -124,64 +215,164 @@ export default function CalendarPage() {
   }
 
   const selectedLhp = selectedDate ? lhpByDate.get(selectedDate) : undefined;
+  const selectedTeamLhps = selectedDate
+    ? teamLhpsByDate.get(selectedDate) || []
+    : [];
   const selectedBlocks = selectedDate ? getBlocksForDate(selectedDate) : [];
   const selectedTeamOnlyBlock = selectedBlocks.find(
     (b) => b.blockType === "TEAM_ONLY"
   );
 
+  const uniqueEmployeesThisMonth = new Set(teamLhps.map((x) => x.userId)).size;
+  const loading = mode === "personal" ? loadingPersonal : loadingTeam;
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">
-            Kalender Perjalanan Dinas
-          </h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Aturan 1 hari maksimal 1 LHP. Tanggal bertanda kuning memiliki
-            peringatan agenda dari Admin (tetap bisa buat LHP jika ada penugasan
-            khusus).
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl p-1 shadow-xs self-start">
-          <button
-            onClick={prevMonth}
-            className="p-2 rounded-lg hover:bg-slate-100 cursor-pointer"
-            aria-label="Bulan sebelumnya"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <span className="px-3 text-sm font-bold text-slate-800 min-w-[140px] text-center">
-            {MONTH_NAMES[month - 1]} {year}
-          </span>
-          <button
-            onClick={nextMonth}
-            className="p-2 rounded-lg hover:bg-slate-100 cursor-pointer"
-            aria-label="Bulan berikutnya"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
-        </div>
+      {/* Header */}
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900">
+          {mode === "personal"
+            ? "Kalender Perjalanan Dinas"
+            : "Kalender Tim & Kegiatan"}
+        </h1>
+        <p className="text-sm text-slate-500 mt-0.5">
+          {mode === "personal"
+            ? "Aturan 1 hari maksimal 1 LHP. Tanggal bertanda kuning memiliki peringatan agenda dari Admin."
+            : "Pantau siapa saja yang membuat LHP pada setiap tanggal untuk kegiatan yang Anda kelola."}
+        </p>
       </div>
+
+      {/* Mode Switch Tabs (Hanya tampil untuk Admin / Pimpinan / Ketua Tim) */}
+      {canMonitor && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white rounded-2xl border border-slate-200 p-3 shadow-xs">
+          <div className="inline-flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl self-start">
+            <button
+              type="button"
+              onClick={() => {
+                setMode("personal");
+                setSelectedDate(null);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+                mode === "personal"
+                  ? "bg-white text-slate-900 shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <CalendarDays className="w-3.5 h-3.5" />
+              Kalender Saya
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode("team");
+                setSelectedDate(null);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+                mode === "team"
+                  ? "bg-sky-700 text-white shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              Kalender Tim
+            </button>
+          </div>
+
+          {mode === "team" && (
+            <div className="flex flex-wrap items-center gap-3">
+              <select
+                value={selectedTeamId}
+                onChange={(e) => {
+                  setSelectedTeamId(e.target.value);
+                  setSelectedDate(null);
+                }}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-sky-600 focus:outline-none"
+              >
+                <option value="">Semua Kegiatan yang Anda Pantau</option>
+                {teamOptions.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    [{t.code}] {t.name}
+                  </option>
+                ))}
+              </select>
+
+              <span className="text-xs font-semibold text-slate-600 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl">
+                {teamLhps.length} LHP · {uniqueEmployeesThisMonth} Pegawai
+              </span>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Legend */}
       <div className="flex flex-wrap items-center gap-4 text-xs font-medium text-slate-600 bg-white px-4 py-3 rounded-2xl border border-slate-200">
-        <span className="flex items-center gap-1.5">
-          <span className="w-3 h-3 rounded-sm bg-sky-600" />
-          Sudah ada LHP Anda (terkunci 1/hari)
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="w-3 h-3 rounded-sm bg-amber-400" />
-          Peringatan Agenda Admin (tetap boleh buat LHP)
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="w-3 h-3 rounded-sm bg-white border border-slate-300" />
-          Kosong / Tersedia
-        </span>
+        {mode === "personal" ? (
+          <>
+            <span className="flex items-center gap-1.5">
+              <span className="w-3 h-3 rounded-sm bg-sky-600" />
+              Sudah ada LHP Anda (terkunci 1/hari)
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-3 h-3 rounded-sm bg-amber-400" />
+              Peringatan Agenda Admin (tetap boleh buat LHP)
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-3 h-3 rounded-sm bg-white border border-slate-300" />
+              Kosong / Tersedia
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="flex items-center gap-1.5">
+              <span className="w-3 h-3 rounded-sm bg-sky-600" />
+              Ada Pegawai Bertugas / Membuat LHP (klik tanggal untuk lihat
+              daftar)
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-3 h-3 rounded-sm bg-amber-400" />
+              Ada Peringatan Agenda Admin
+            </span>
+          </>
+        )}
       </div>
 
-      {/* Calendar Grid */}
+      {/* Calendar Grid Card (dengan Kontrol Bulan tepat di atas kalender) */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-200 bg-white">
+          <button
+            type="button"
+            onClick={prevMonth}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer transition"
+            aria-label="Bulan sebelumnya"
+          >
+            <ChevronLeft className="w-4 h-4" />
+            <span className="hidden sm:inline">Sebelumnya</span>
+          </button>
+
+          <div className="flex items-center gap-2">
+            <h2 className="text-base sm:text-lg font-bold text-slate-900">
+              {MONTH_NAMES[month - 1]} {year}
+            </h2>
+            <button
+              type="button"
+              onClick={goToToday}
+              className="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 text-[11px] font-bold cursor-pointer transition"
+            >
+              Hari Ini
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={nextMonth}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer transition"
+            aria-label="Bulan berikutnya"
+          >
+            <span className="hidden sm:inline">Berikutnya</span>
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+
         <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50">
           {DAY_HEADERS.map((d) => (
             <div
@@ -204,64 +395,140 @@ export default function CalendarPage() {
                 return (
                   <div
                     key={idx}
-                    className="min-h-[84px] sm:min-h-[104px] bg-slate-50/60 border-b border-r border-slate-100"
+                    className="min-h-[84px] sm:min-h-[112px] bg-slate-50/60 border-b border-r border-slate-100"
                   />
                 );
               }
 
-              const lhp = lhpByDate.get(cell.dateStr);
               const dayBlocks = getBlocksForDate(cell.dateStr);
               const hasWarning = dayBlocks.length > 0;
               const isSelected = selectedDate === cell.dateStr;
+
+              if (mode === "personal") {
+                const lhp = lhpByDate.get(cell.dateStr);
+                return (
+                  <button
+                    key={cell.dateStr}
+                    type="button"
+                    onClick={() => setSelectedDate(cell.dateStr)}
+                    className={`min-h-[84px] sm:min-h-[112px] p-1.5 sm:p-2 text-left border-b border-r border-slate-100 flex flex-col justify-between transition cursor-pointer ${
+                      isSelected
+                        ? "ring-2 ring-inset ring-sky-600 bg-sky-50/40"
+                        : lhp
+                          ? "bg-sky-50/60 hover:bg-sky-50"
+                          : hasWarning
+                            ? "bg-amber-50/70 hover:bg-amber-50"
+                            : "hover:bg-slate-50"
+                    }`}
+                  >
+                    <span
+                      className={`text-xs sm:text-sm font-bold ${
+                        lhp
+                          ? "text-sky-800"
+                          : hasWarning
+                            ? "text-amber-800"
+                            : "text-slate-700"
+                      }`}
+                    >
+                      {cell.day}
+                    </span>
+
+                    <div className="space-y-1 mt-1">
+                      {lhp && (
+                        <div
+                          className="text-[10px] font-semibold text-white px-1.5 py-0.5 rounded truncate"
+                          style={{ backgroundColor: lhp.teamColor || "#0284c7" }}
+                          title={`${lhp.teamCode} - ${lhp.destination}`}
+                        >
+                          {lhp.teamCode}
+                        </div>
+                      )}
+                      {hasWarning && (
+                        <div
+                          className="text-[10px] font-semibold bg-amber-500 text-white px-1.5 py-0.5 rounded flex items-center gap-0.5 truncate"
+                          title={dayBlocks.map((b) => b.title).join(", ")}
+                        >
+                          <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
+                          <span className="truncate">
+                            {dayBlocks[0].title}
+                            {dayBlocks.length > 1
+                              ? ` (+${dayBlocks.length - 1})`
+                              : ""}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </button>
+                );
+              }
+
+              // MODE KALENDER TIM
+              const dayTeamLhps = teamLhpsByDate.get(cell.dateStr) || [];
+              const hasTeamLhps = dayTeamLhps.length > 0;
 
               return (
                 <button
                   key={cell.dateStr}
                   type="button"
                   onClick={() => setSelectedDate(cell.dateStr)}
-                  className={`min-h-[84px] sm:min-h-[104px] p-1.5 sm:p-2 text-left border-b border-r border-slate-100 flex flex-col justify-between transition cursor-pointer ${
+                  className={`min-h-[84px] sm:min-h-[112px] p-1.5 sm:p-2 text-left border-b border-r border-slate-100 flex flex-col justify-between transition cursor-pointer ${
                     isSelected
-                      ? "ring-2 ring-inset ring-sky-600 bg-sky-50/40"
-                      : lhp
-                        ? "bg-sky-50/60 hover:bg-sky-50"
+                      ? "ring-2 ring-inset ring-sky-600 bg-sky-50/60"
+                      : hasTeamLhps
+                        ? "bg-sky-50/50 hover:bg-sky-50"
                         : hasWarning
-                          ? "bg-amber-50/70 hover:bg-amber-50"
+                          ? "bg-amber-50/60 hover:bg-amber-50"
                           : "hover:bg-slate-50"
                   }`}
                 >
-                  <span
-                    className={`text-xs sm:text-sm font-bold ${
-                      lhp
-                        ? "text-sky-800"
-                        : hasWarning
-                          ? "text-amber-800"
-                          : "text-slate-700"
-                    }`}
-                  >
-                    {cell.day}
-                  </span>
+                  <div className="flex items-center justify-between gap-1">
+                    <span
+                      className={`text-xs sm:text-sm font-bold ${
+                        hasTeamLhps
+                          ? "text-sky-900"
+                          : hasWarning
+                            ? "text-amber-800"
+                            : "text-slate-700"
+                      }`}
+                    >
+                      {cell.day}
+                    </span>
+                    {hasTeamLhps && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-sky-700 text-white text-[9px] sm:text-[10px] font-bold">
+                        {dayTeamLhps.length}
+                      </span>
+                    )}
+                  </div>
 
-                  <div className="space-y-1 mt-1">
-                    {lhp && (
+                  <div className="space-y-0.5 mt-1">
+                    {dayTeamLhps.slice(0, 2).map((item) => (
                       <div
-                        className="text-[10px] font-semibold text-white px-1.5 py-0.5 rounded truncate"
-                        style={{ backgroundColor: lhp.teamColor || "#0284c7" }}
-                        title={`${lhp.teamCode} - ${lhp.destination}`}
+                        key={item.id}
+                        className="hidden sm:block text-[10px] font-medium px-1.5 py-0.5 rounded text-white truncate"
+                        style={{ backgroundColor: item.teamColor || "#0284c7" }}
+                        title={`${item.userName} (${item.teamCode} - ${item.destination})`}
                       >
-                        {lhp.teamCode}
+                        {item.userName.split(" ")[0]}
+                      </div>
+                    ))}
+                    {dayTeamLhps.length > 2 && (
+                      <div className="hidden sm:block text-[10px] font-bold text-sky-800 px-1">
+                        +{dayTeamLhps.length - 2} lainnya
+                      </div>
+                    )}
+                    {hasTeamLhps && (
+                      <div className="sm:hidden text-[9px] font-bold text-sky-800 truncate">
+                        {dayTeamLhps.length} org
                       </div>
                     )}
                     {hasWarning && (
                       <div
-                        className="text-[10px] font-semibold bg-amber-500 text-white px-1.5 py-0.5 rounded flex items-center gap-0.5 truncate"
+                        className="text-[9px] font-semibold bg-amber-500 text-white px-1 py-0.5 rounded flex items-center gap-0.5 truncate"
                         title={dayBlocks.map((b) => b.title).join(", ")}
                       >
                         <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
-                        <span className="truncate">
+                        <span className="truncate hidden sm:inline">
                           {dayBlocks[0].title}
-                          {dayBlocks.length > 1
-                            ? ` (+${dayBlocks.length - 1})`
-                            : ""}
                         </span>
                       </div>
                     )}
@@ -274,7 +541,7 @@ export default function CalendarPage() {
       </div>
 
       {/* Selected Day Inspector */}
-      {selectedDate && (
+      {selectedDate && mode === "personal" && (
         <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
@@ -357,6 +624,115 @@ export default function CalendarPage() {
             <p className="text-sm text-slate-500">
               Tanggal ini kosong dan tersedia untuk pembuatan LHP baru.
             </p>
+          )}
+        </div>
+      )}
+
+      {/* Selected Day Inspector — MODE KALENDER TIM */}
+      {selectedDate && mode === "team" && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                Daftar Pegawai Bertugas / Membuat LHP
+              </div>
+              <h2 className="text-lg font-bold text-slate-900">
+                {formatIndonesianDate(selectedDate)} ({selectedTeamLhps.length}{" "}
+                LHP)
+              </h2>
+            </div>
+          </div>
+
+          {selectedBlocks.map((b) => (
+            <div
+              key={b.id}
+              className="rounded-xl p-3.5 border bg-amber-50 border-amber-200 text-amber-950 flex items-start gap-2.5 text-xs"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+              <div>
+                <span className="font-bold">Agenda Admin: {b.title}</span>
+                {b.reason ? ` — ${b.reason}` : ""} ({b.scope})
+              </div>
+            </div>
+          ))}
+
+          {selectedTeamLhps.length === 0 ? (
+            <p className="text-sm text-slate-500 py-4 text-center">
+              Belum ada pegawai yang membuat LHP pada tanggal ini.
+            </p>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {selectedTeamLhps.map((item) => (
+                <div
+                  key={item.id}
+                  className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-slate-900 text-sm">
+                        {item.userName}
+                      </span>
+                      <span
+                        className="px-2 py-0.5 rounded-full text-[10px] font-bold text-white"
+                        style={{ backgroundColor: item.teamColor || "#0284c7" }}
+                      >
+                        {item.teamCode}
+                      </span>
+                      {item.status === "FINAL" ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200">
+                          <CheckCircle2 className="w-3 h-3" /> Final
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                          <Clock className="w-3 h-3" /> Draft
+                        </span>
+                      )}
+                      {item.gpsStatus === "VERIFIED" ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          <MapPin className="w-3 h-3" /> GPS Terverifikasi
+                        </span>
+                      ) : item.gpsStatus === "DATE_MISMATCH" ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                          <AlertTriangle className="w-3 h-3" /> Tanggal Foto
+                          Beda
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600">
+                          Tanpa GPS
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs font-medium text-slate-700">
+                      Tujuan: {item.destination}
+                    </div>
+                    <div className="text-[11px] text-slate-500 line-clamp-1">
+                      {item.perihal} · {item.photoCount} foto
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Link
+                      href={`/lhp/${item.id}`}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                    >
+                      <Eye className="w-3.5 h-3.5" /> Detail
+                    </Link>
+                    <a
+                      href={`/api/lhps/${item.id}/docx?mode=lhp`}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 border border-sky-200 text-xs font-semibold text-sky-800 hover:bg-sky-100"
+                    >
+                      <Download className="w-3.5 h-3.5" /> DOCX
+                    </a>
+                    <a
+                      href={`/api/lhps/${item.id}/pdf?mode=lhp`}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                    >
+                      <Download className="w-3.5 h-3.5" /> PDF
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
           )}
         </div>
       )}

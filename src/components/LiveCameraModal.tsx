@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   Camera,
   Loader2,
-  MapPin,
   RefreshCw,
   X,
   AlertTriangle,
@@ -51,7 +50,7 @@ export function LiveCameraModal({
     async function startCamera() {
       if (!window.isSecureContext) {
         setCameraError(
-          "Kamera langsung & GPS membutuhkan HTTPS (misal link Vercel atau Port Forward HTTPS *.devtunnels.ms, bukan http://IP)."
+          "Kamera langsung membutuhkan koneksi HTTPS. Gunakan tombol Kamera Bawaan HP di bawah."
         );
         return;
       }
@@ -216,7 +215,7 @@ export function LiveCameraModal({
       <div className="flex items-center justify-between px-4 py-3 text-white border-b border-slate-800">
         <div className="flex items-center gap-2 text-sm font-bold">
           <Camera className="w-4 h-4 text-sky-400" />
-          Kamera Lapangan + GPS
+          Kamera Lapangan
         </div>
         <button
           type="button"
@@ -227,28 +226,7 @@ export function LiveCameraModal({
         </button>
       </div>
 
-      {/* Live GPS HUD */}
-      <div className="px-4 py-2 bg-slate-900 flex items-center justify-center">
-        {gps.latitude !== null && gps.longitude !== null ? (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-            <MapPin className="w-3.5 h-3.5" />
-            GPS Terkunci ({gps.latitude.toFixed(5)}, {gps.longitude.toFixed(5)})
-            {gps.accuracyMeters ? ` · ±${gps.accuracyMeters}m` : ""}
-          </span>
-        ) : gps.error ? (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40">
-            <AlertTriangle className="w-3.5 h-3.5" />
-            {gps.error}
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/40">
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            Mencari sinyal GPS HP...
-          </span>
-        )}
-      </div>
-
-      {/* Viewfinder */}
+      {/* Viewfinder (GPS direkam senyap di background tanpa HUD) */}
       <div className="flex-1 relative flex items-center justify-center overflow-hidden bg-black">
         {cameraError ? (
           <div className="max-w-sm mx-auto p-6 text-center text-white space-y-4">
