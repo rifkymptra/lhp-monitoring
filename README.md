@@ -101,9 +101,6 @@ npx tsx src/db/migrate-form-templates.ts
 npx tsx src/db/migrate-security-hardening.ts
 npm run db:seed
 ```
-Akun Admin awal default (dapat disesuaikan di `.env.local`):
-- **Username:** `admin`
-- **Password:** `AdminSipandu2026!`
 
 ### 4. Jalankan Lokal
 ```bash
