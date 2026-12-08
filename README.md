@@ -1,53 +1,125 @@
 # SIPANDU — Sistem Informasi Perjalanan Dinas Terpadu
 
-Aplikasi web **Mobile-First & PWA-ready** untuk membuat Laporan Hasil Perjalanan Dinas (LHP) secara otomatis ke format **DOCX & PDF**, dilengkapi **Kalender Anti-Bentrok (1 hari maks 1 LHP)**, **Blokir Tanggal Admin**, dan **Monitoring Geolokasi Lapangan**.
+**Aplikasi Resmi Pengelolaan Laporan Hasil Perjalanan Dinas (LHP) — BPS Kabupaten Garut**
 
-## Fitur Utama
-1. **LHP Auto-Generator (DOCX & PDF)** — Mengikuti format resmi `LHP TF SE2026.docx`, mendukung multi-foto, mode `DRAFT` → `FINAL`, serta tanda tangan digital otomatis (coret di layar atau upload gambar).
-2. **Geolokasi Foto (EXIF + Live Camera GPS)** — Otomatis membaca koordinat & waktu asli EXIF dari foto galeri *sebelum* kompresi otomatis (~150–250 KB/foto), serta tombol **Ambil Foto Langsung** dengan GPS HP real-time.
-3. **Kalender Anti-Bentrok & Blokir Admin** — Aturan keras `1 pegawai = maks 1 LHP/hari` di level database + blokir tanggal oleh Admin dengan scope **Global**, **Per Tim**, atau **Per Pegawai** (mode Blokir Penuh atau Khusus Kegiatan).
-4. **Dashboard Monitoring & Peta Interaktif** — Ketua Tim otomatis hanya melihat tim yang diketuainya; Pimpinan (Kepala) & Admin dapat melihat semua tim lengkap dengan peta OpenStreetMap (Leaflet) dan filter status GPS (`Terverifikasi`, `Tanggal Foto Beda`, `Tanpa GPS`).
-5. **Panel Admin + Import Massal CSV/Excel** — Kelola akun pegawai, import massal via CSV/Excel (dilengkapi template CSV), atur tim & ketua tim, serta blokir kalender.
+> **Live Aplikasi:** https://lhp-bpsgarut.vercel.app/
+
+Aplikasi web **Mobile-First & PWA-ready** untuk menyusun Laporan Hasil Perjalanan Dinas (LHP) secara otomatis ke format **Word (`.docx`) & PDF**, lengkap dengan **Form Pengawasan Resmi SPKRT 2027**, **Perpustakaan Template Form & Form Builder Layar Penuh**, **Bank Foto Lapangan (Silent GPS)**, **Kalender Pribadi & Kalender Tim**, serta **Monitoring Peta Lapangan**.
 
 ---
 
-## Panduan Setup (Supabase Gratis + Vercel)
+## Fitur Utama
+
+### 1. LHP Auto-Generator (Word `.docx` & PDF)
+- Mendukung 3 format formulir kegiatan: **LHP Standar**, **Form Resmi SPKRT 2027**, dan **Template Kustom dari Form Builder**.
+- **2 Mode Ekspor Terpisah:**
+  - **LHP Saja:** 1 halaman A4 pas dengan ukuran foto tetap agar bingkai tabel tidak terpotong ke halaman berikutnya.
+  - **Paket Lengkap (Form + LHP):** 3 halaman A4 rapi beserta kop & logo resmi BPS serta SPKRT 2027.
+- Mendukung alur `DRAFT` → `FINAL`, multi-foto dokumentasi, pengaturan pejabat **Kepala BPS Kabupaten Garut**, serta **Tanda Tangan Digital** (coret langsung di layar/mouse atau unggah gambar).
+
+### 2. Form Resmi SPKRT 2027 & Referensi Wilayah Garut
+- Dropdown berjenjang wilayah Kabupaten Garut (**42 Kecamatan, 422 Desa, 8.790 SLS**).
+- *Skip logic* otomatis (`P.16 = 3` melewati `P.17` & `P.18`), narasi LHP otomatis berformat poin strip (`-`), serta penandaan isian opsional (`Boleh dikosongkan`).
+
+### 3. Perpustakaan Template Form & Form Builder Layar Penuh (`/admin/forms`)
+- Admin dapat membuat, mengedit, menduplikasi, dan menghapus template form kustom secara terpisah lalu memilihnya langsung lewat dropdown pada tim/kegiatan mana pun.
+- **Editor 2 Kolom + Live Preview Sticky:** Menyusun berbagai tipe pertanyaan (Wilayah Garut, Teks, Paragraf, Radio, Checkbox, Angka), aturan *skip logic*, narasi auto-LHP dengan chip variabel `{{kode}}`, serta preview **Hasil LHP** & **Simulasi Form** interaktif.
+- Dilengkapi indikator **"Belum disimpan"** serta **modal konfirmasi & peringatan browser** saat berpindah halaman atau menutup tab sebelum menyimpan.
+
+### 4. Bank Foto Lapangan & Geolokasi Latar Belakang (*Silent GPS*)
+- Pegawai dapat memotret cepat dari lapangan via **Kamera Langsung** di dalam aplikasi dan menyimpannya ke **Bank Foto Lapangan** untuk dilampirkan ke LHP kapan saja.
+- Koordinat GPS & metadata EXIF direkam diam-diam di latar belakang (dengan filter anti koordinat kosong/Null Island `(0,0)`), **tidak ditampilkan di antarmuka pegawai**, dan hanya muncul untuk **Admin, Pimpinan, serta Ketua Tim** pada peninjauan & monitoring.
+
+### 5. Kalender Anti-Bentrok & Kalender Tim (`/calendar`)
+- **Aturan Keras 1 Hari = Maks 1 LHP** per pegawai di level database (`UNIQUE(user_id, task_date)`).
+- **Penanda Tanggal Admin (*Soft Warning*):** Scope Global, Per Tim, atau Per Pegawai (multi-pilih) dengan proteksi anti *double-submit*.
+- **Kalender Tim:** Khusus Admin, Pimpinan, dan Ketua Tim untuk melihat siapa saja yang membuat LHP pada setiap tanggal (dapat difilter per kegiatan atau seluruh kegiatan terkait).
+
+### 6. Monitoring Peta Interaktif (`/monitoring`)
+- Peta **Leaflet + OpenStreetMap** yang memetakan sebaran lokasi dokumentasi lapangan beserta filter status verifikasi GPS (`Terverifikasi`, `Tanggal Foto Berbeda`, `Tanpa GPS`).
+- Ketua Tim otomatis hanya melihat tim yang diketuainya; Admin & Pimpinan dapat memantau seluruh tim.
+
+### 7. Panel Admin & Import Pegawai Khusus Excel (`.xlsx`)
+- **Import Massal Khusus Excel (`.xlsx`)** menggunakan `exceljs`:
+  - Tombol **Download Template Excel** menghasilkan file `.xlsx` dengan 2 sheet (*Data Pegawai* berformat teks `@` pada kolom NIP agar 18 digit tidak menjadi notasi ilmiah + *Petunjuk Pengisian* berisi daftar kode tim aktif otomatis dari database).
+  - Validasi *magic bytes* ZIP/XLSX, batas ukuran 5MB, dan batas 500 baris per impor.
+- Manajemen akun pegawai (username & password minimal **5 karakter**), manajemen tim & anggota cepat untuk 40+ pegawai (pencarian, *Pilih Semua*, toggle Ketua Tim), serta pengaturan Kepala BPS.
+
+### 8. Pengalaman Pengguna (UX)
+- **Beranda Minimalis:** Sapaan otomatis sesuai waktu, ringkasan KPI, filter/pencarian, dan **pagination server-side** (10 item per halaman).
+- **Toast Notification Global:** Notifikasi pop-up minimalis untuk setiap aksi simpan, finalisasi, import/export, maupun galat (tetap tampil mulus lintas perpindahan halaman).
+- **Dialog Konfirmasi Standar** pada seluruh aksi hapus/penting serta navigasi responsif (Sidebar desktop & Bottom Bar mobile).
+
+---
+
+## Keamanan Sistem (*Security Hardening*)
+
+- **Autentikasi & Pencabutan Sesi:** Password di-hash dengan `bcryptjs`, sesi memakai JWT `HS256` dalam cookie `httpOnly` + `sameSite: "lax"` + `secure` (produksi). Server mewajibkan `AUTH_SECRET` minimal 32 karakter saat produksi, dan kolom `token_version` otomatis mencabut sesi lama ketika password diubah/direset, role diubah, atau akun dinonaktifkan.
+- **Media Privat Terautentikasi:** Seluruh foto dokumentasi & tanda tangan diakses melalui proxy `/api/media/[folder]/[filename]` yang memverifikasi sesi dan hak akses per berkas (kompatibel dengan bucket **Private** di Supabase Storage maupun folder privat `storage/uploads/` di VPS).
+- **Validasi Upload *Magic Bytes*:** Memeriksa header biner asli file (`JPEG`, `PNG`, `WebP`) sehingga menolak file SVG (potensi XSS) maupun file palsu dengan MIME yang dimanipulasi.
+- **Perlindungan Aplikasi:** Bebas SQL Injection (Drizzle ORM), popup peta Leaflet dibangun dengan DOM `textContent` (bebas Stored XSS), HTTP Security Headers (`X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `HSTS`), validasi UUID di seluruh rute dinamis, proteksi *path traversal* & anti-SSRF, serta pembatasan keanggotaan tim di sisi server.
+- **Audit Log:** Tabel `audit_logs` otomatis mencatat aksi penting Admin & sistem (`GET /api/admin/audit-logs`).
+
+---
+
+## Tech Stack
+
+- **Framework:** Next.js 15 (App Router, TypeScript) & Tailwind CSS v4
+- **Database & ORM:** PostgreSQL (Supabase) + Drizzle ORM
+- **Dokumen & Excel:** `docx`, `@react-pdf/renderer`, `exceljs`
+- **Peta & Media:** Leaflet + OpenStreetMap, `exifr`, Supabase Storage / Local Private Storage
+- **Keamanan & Validasi:** `jose` (JWT), `bcryptjs`, `zod`
+
+---
+
+## Panduan Setup Lokal & Deploy Vercel
 
 ### 1. Siapkan Project Supabase
-1. Buat project baru di [supabase.com](https://supabase.com).
-2. Ambil **Connection String** PostgreSQL di `Settings -> Database -> Connection string` (pilih tab **Transaction Pooler** port `6543`, atau **Session Pooler** port `5432`).
+1. Buat project di [supabase.com](https://supabase.com).
+2. Ambil **Connection String** PostgreSQL di `Settings → Database → Connection string` (tab **Transaction Pooler**, port `6543`).
 3. Buat Storage Bucket di menu **Storage**:
    - Nama bucket: `sipandu-media`
-   - Centang **Public bucket** agar foto & tanda tangan dapat ditampilkan di web dan dokumen.
-4. Ambil `Project URL` dan `service_role` key di `Settings -> API`.
+   - Disarankan diatur sebagai **Private bucket** (karena akses media sudah melalui proxy terautentikasi `/api/media/...`).
+4. Ambil `Project URL` dan `service_role` key di `Settings → API`.
 
-### 2. Konfigurasi `.env.local`
-Copy `.env.example` menjadi `.env.local` lalu isi semua nilainya:
-```bash
-cp .env.example .env.local
-```
+### 2. Konfigurasi Environment Variables
+Salin `.env.example` menjadi `.env.local` (untuk lokal) atau masukkan ke **Vercel → Project Settings → Environment Variables**:
 
-### 3. Push Schema Database & Seed Akun Admin Awal
+| Variabel | Keterangan |
+|---|---|
+| `DATABASE_URL` | Connection string PostgreSQL (Transaction Pooler port `6543` di Supabase) |
+| `AUTH_SECRET` | String acak **minimal 32 karakter** (wajib di produksi) |
+| `STORAGE_PROVIDER` | `supabase` (wajib untuk Vercel) atau `local` (untuk dev lokal / VPS) |
+| `NEXT_PUBLIC_SUPABASE_URL` | URL project Supabase (`https://xxxx.supabase.co`) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Key `service_role` dari Supabase |
+| `SUPABASE_STORAGE_BUCKET` | Nama bucket Storage (`sipandu-media`) |
+
+### 3. Inisialisasi Database & Seed Admin Awal
 ```bash
-npm run db:push
+npx tsx src/db/migrate-form-builder.ts
+npx tsx src/db/migrate-form-templates.ts
+npx tsx src/db/migrate-security-hardening.ts
 npm run db:seed
 ```
-Akun Admin awal default (dapat diubah di `.env.local`):
-- **Username**: `admin`
-- **Password**: `AdminSipandu2026!`
+Akun Admin awal default (dapat disesuaikan di `.env.local`):
+- **Username:** `admin`
+- **Password:** `AdminSipandu2026!`
 
 ### 4. Jalankan Lokal
 ```bash
+npm install
 npm run dev
 ```
 Buka `http://localhost:3000`.
 
 ---
 
-## Panduan Migrasi ke VPS (Tahun 2027 — Zero Rewrite!)
+## Panduan Migrasi ke VPS (Tahun 2027 — Zero Rewrite)
+
 Aplikasi ini dirancang bebas *vendor lock-in*:
-1. Dump database PostgreSQL Supabase (`pg_dump`) dan restore ke PostgreSQL di VPS.
-2. Ubah `.env` di VPS:
+1. Dump database PostgreSQL dari Supabase (`pg_dump`) dan restore ke PostgreSQL di VPS.
+2. Unduh isi bucket `sipandu-media` ke folder `storage/uploads/` (di-mount sebagai volume Docker).
+3. Ubah environment di VPS:
    - `DATABASE_URL` → PostgreSQL lokal VPS
-   - `STORAGE_PROVIDER="local"` (foto otomatis tersimpan di folder lokal VPS / volume Docker)
-3. Jalankan dengan Docker (`Dockerfile` sudah disediakan, `next.config.ts` sudah memakai `output: "standalone"`).
+   - `STORAGE_PROVIDER="local"`
+4. Bangun & jalankan memakai `Dockerfile` yang sudah tersedia (`next.config.ts` otomatis mengaktifkan `output: "standalone"` saat tidak berjalan di Vercel).
