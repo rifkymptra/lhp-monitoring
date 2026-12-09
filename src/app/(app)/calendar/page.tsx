@@ -9,12 +9,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  Download,
   Eye,
   FilePlus2,
   Loader2,
   MapPin,
   Users,
+  X,
 } from "lucide-react";
 import { formatIndonesianDate } from "@/lib/utils";
 import { DownloadButton } from "@/components/DownloadButton";
@@ -156,6 +156,16 @@ export default function CalendarPage() {
       active = false;
     };
   }, [monthKey, selectedTeamId, mode, canMonitor]);
+
+  // Tutup kartu detail / bottom sheet dengan tombol Escape
+  useEffect(() => {
+    if (!selectedDate) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedDate(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedDate]);
 
   function prevMonth() {
     if (month === 1) {
@@ -541,206 +551,270 @@ export default function CalendarPage() {
         )}
       </div>
 
-      {/* Selected Day Inspector */}
-      {selectedDate && mode === "personal" && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Detail Tanggal Dipilih
-              </div>
-              <h2 className="text-lg font-bold text-slate-900">
-                {formatIndonesianDate(selectedDate)}
-              </h2>
+      {/* Adaptive Bottom Sheet (HP) / Floating Card Modal (Desktop) */}
+      {selectedDate && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-[2px] sm:p-4 sipandu-backdrop-in"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setSelectedDate(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl bg-white shadow-2xl border border-slate-200/80 overflow-hidden flex flex-col max-h-[84vh] sipandu-sheet-in"
+          >
+            {/* Mobile drag handle */}
+            <div className="sm:hidden flex justify-center pt-2.5 pb-0.5">
+              <span className="w-10 h-1 rounded-full bg-slate-300" />
             </div>
 
-            {!selectedLhp && (
-              <Link
-                href={`/lhp/new?date=${selectedDate}${selectedTeamOnlyBlock?.teamId ? `&teamId=${selectedTeamOnlyBlock.teamId}` : ""}`}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold self-start"
+            {/* Modal / Sheet Header */}
+            <div className="px-5 pt-3.5 sm:pt-4 pb-3.5 border-b border-slate-100 flex items-start justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-sky-700">
+                  {mode === "personal"
+                    ? "Detail Tanggal"
+                    : `Kalender Tim · ${selectedTeamLhps.length} LHP`}
+                </div>
+                <h2 className="text-lg font-bold text-slate-900 leading-snug mt-0.5">
+                  {formatIndonesianDate(selectedDate)}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedDate(null)}
+                aria-label="Tutup detail tanggal"
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
               >
-                <FilePlus2 className="w-4 h-4" />
-                Buat LHP Tanggal Ini
-              </Link>
-            )}
-          </div>
-
-          {selectedLhp && (
-            <div className="rounded-xl bg-sky-50 border border-sky-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <div className="text-xs font-bold text-sky-800">
-                  Sudah Ada LHP ({selectedLhp.teamName})
-                </div>
-                <div className="text-sm font-semibold text-slate-900 mt-0.5">
-                  {selectedLhp.destination}
-                </div>
-                <div className="text-xs text-slate-600 mt-0.5">
-                  {selectedLhp.perihal} — Tidak dapat membuat LHP kegiatan lain
-                  di tanggal ini.
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <DownloadButton
-                  url={`/api/lhps/${selectedLhp.id}/docx`}
-                  fallbackFileName={`LHP_${selectedLhp.teamCode}_${selectedLhp.taskDate}.docx`}
-                  label="DOCX"
-                  loadingLabel="..."
-                  iconClassName="w-3.5 h-3.5"
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-sky-200 text-xs font-semibold text-sky-800 hover:bg-sky-100"
-                />
-                <Link
-                  href={`/lhp/${selectedLhp.id}`}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-700 text-white text-xs font-semibold hover:bg-sky-800"
-                >
-                  Buka LHP
-                </Link>
-              </div>
+                <X className="w-5 h-5" />
+              </button>
             </div>
-          )}
 
-          {selectedBlocks.map((b) => (
-            <div
-              key={b.id}
-              className="rounded-xl p-4 border bg-amber-50 border-amber-200 text-amber-950 flex items-start gap-3"
-            >
-              <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5 text-amber-600" />
-              <div className="text-sm">
-                <div className="font-bold">
-                  Peringatan Agenda:{" "}
-                  {b.blockType === "TEAM_ONLY" && b.teamName
-                    ? `${b.title} (Prioritas ${b.teamName})`
-                    : b.title}
-                </div>
-                {b.reason && (
-                  <p className="text-xs mt-0.5 text-amber-900">{b.reason}</p>
-                )}
-                <p className="text-[11px] mt-1 text-amber-700">
-                  Scope: {b.scope} ({b.startDate} s.d. {b.endDate}) · Bersifat
-                  peringatan — Anda tetap diperbolehkan membuat LHP jika
-                  mendapat penugasan khusus.
-                </p>
-              </div>
-            </div>
-          ))}
+            {/* Scrollable Body */}
+            <div className="p-5 overflow-y-auto space-y-3.5">
+              {/* MODE KALENDER SAYA */}
+              {mode === "personal" && (
+                <>
+                  {selectedLhp ? (
+                    <div className="rounded-2xl bg-sky-50/80 border border-sky-200 p-4 space-y-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className="px-2.5 py-0.5 rounded-full text-[11px] font-bold text-white"
+                          style={{
+                            backgroundColor: selectedLhp.teamColor || "#0284c7",
+                          }}
+                        >
+                          {selectedLhp.teamCode}
+                        </span>
+                        <span className="text-xs font-semibold text-sky-900">
+                          {selectedLhp.teamName}
+                        </span>
+                        {selectedLhp.status === "FINAL" ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                            <CheckCircle2 className="w-3 h-3" /> Final
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                            <Clock className="w-3 h-3" /> Draft
+                          </span>
+                        )}
+                      </div>
 
-          {!selectedLhp && selectedBlocks.length === 0 && (
-            <p className="text-sm text-slate-500">
-              Tanggal ini kosong dan tersedia untuk pembuatan LHP baru.
-            </p>
-          )}
-        </div>
-      )}
+                      <div>
+                        <div className="text-sm font-bold text-slate-900">
+                          {selectedLhp.destination}
+                        </div>
+                        <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                          {selectedLhp.perihal}
+                        </p>
+                      </div>
 
-      {/* Selected Day Inspector — MODE KALENDER TIM */}
-      {selectedDate && mode === "team" && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div>
-              <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Daftar Pegawai Bertugas / Membuat LHP
-              </div>
-              <h2 className="text-lg font-bold text-slate-900">
-                {formatIndonesianDate(selectedDate)} ({selectedTeamLhps.length}{" "}
-                LHP)
-              </h2>
-            </div>
-          </div>
+                      <div className="text-[11px] text-slate-500">
+                        1 tanggal hanya diperbolehkan 1 LHP. Anda dapat membuka
+                        atau mengunduh LHP ini di bawah.
+                      </div>
 
-          {selectedBlocks.map((b) => (
-            <div
-              key={b.id}
-              className="rounded-xl p-3.5 border bg-amber-50 border-amber-200 text-amber-950 flex items-start gap-2.5 text-xs"
-            >
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
-              <div>
-                <span className="font-bold">Agenda Admin: {b.title}</span>
-                {b.reason ? ` — ${b.reason}` : ""} ({b.scope})
-              </div>
-            </div>
-          ))}
-
-          {selectedTeamLhps.length === 0 ? (
-            <p className="text-sm text-slate-500 py-4 text-center">
-              Belum ada pegawai yang membuat LHP pada tanggal ini.
-            </p>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {selectedTeamLhps.map((item) => (
-                <div
-                  key={item.id}
-                  className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-slate-900 text-sm">
-                        {item.userName}
-                      </span>
-                      <span
-                        className="px-2 py-0.5 rounded-full text-[10px] font-bold text-white"
-                        style={{ backgroundColor: item.teamColor || "#0284c7" }}
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <Link
+                          href={`/lhp/${selectedLhp.id}`}
+                          className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold shadow-xs transition"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          Buka / Edit LHP
+                        </Link>
+                        <DownloadButton
+                          url={`/api/lhps/${selectedLhp.id}/pdf?mode=lhp`}
+                          fallbackFileName={`LHP_${selectedLhp.teamCode}_${selectedLhp.taskDate}.pdf`}
+                          label="PDF"
+                          loadingLabel="..."
+                          iconClassName="w-3.5 h-3.5"
+                          className="inline-flex items-center justify-center gap-1 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs transition"
+                        />
+                        <DownloadButton
+                          url={`/api/lhps/${selectedLhp.id}/docx?mode=lhp`}
+                          fallbackFileName={`LHP_${selectedLhp.teamCode}_${selectedLhp.taskDate}.docx`}
+                          label="Word"
+                          loadingLabel="..."
+                          iconClassName="w-3.5 h-3.5"
+                          className="inline-flex items-center justify-center gap-1 px-3.5 py-2 rounded-xl bg-white border border-sky-200 text-xs font-bold text-sky-800 hover:bg-sky-100 transition"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="rounded-2xl bg-slate-50 border border-slate-200/90 p-4 space-y-3 text-center">
+                      <p className="text-xs sm:text-sm text-slate-600">
+                        Tanggal ini masih kosong dan tersedia untuk pembuatan
+                        LHP baru.
+                      </p>
+                      <Link
+                        href={`/lhp/new?date=${selectedDate}${selectedTeamOnlyBlock?.teamId ? `&teamId=${selectedTeamOnlyBlock.teamId}` : ""}`}
+                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-sm font-bold shadow-sm transition"
                       >
-                        {item.teamCode}
-                      </span>
-                      {item.status === "FINAL" ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200">
-                          <CheckCircle2 className="w-3 h-3" /> Final
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-                          <Clock className="w-3 h-3" /> Draft
-                        </span>
-                      )}
-                      {item.gpsStatus === "VERIFIED" ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          <MapPin className="w-3 h-3" /> GPS Terverifikasi
-                        </span>
-                      ) : item.gpsStatus === "DATE_MISMATCH" ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-                          <AlertTriangle className="w-3 h-3" /> Tanggal Foto
-                          Beda
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600">
-                          Tanpa GPS
-                        </span>
-                      )}
+                        <FilePlus2 className="w-4 h-4" />
+                        Buat LHP Tanggal Ini
+                      </Link>
                     </div>
-                    <div className="text-xs font-medium text-slate-700">
-                      Tujuan: {item.destination}
-                    </div>
-                    <div className="text-[11px] text-slate-500 line-clamp-1">
-                      {item.perihal} · {item.photoCount} foto
-                    </div>
-                  </div>
+                  )}
 
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <Link
-                      href={`/lhp/${item.id}`}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                  {selectedBlocks.map((b) => (
+                    <div
+                      key={b.id}
+                      className="rounded-xl p-3.5 border bg-amber-50 border-amber-200 text-amber-950 flex items-start gap-2.5"
                     >
-                      <Eye className="w-3.5 h-3.5" /> Detail
-                    </Link>
-                    <DownloadButton
-                      url={`/api/lhps/${item.id}/docx?mode=lhp`}
-                      fallbackFileName={`LHP_${item.teamCode}_${item.taskDate}.docx`}
-                      label="DOCX"
-                      loadingLabel="..."
-                      iconClassName="w-3.5 h-3.5"
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 border border-sky-200 text-xs font-semibold text-sky-800 hover:bg-sky-100"
-                    />
-                    <DownloadButton
-                      url={`/api/lhps/${item.id}/pdf?mode=lhp`}
-                      fallbackFileName={`LHP_${item.teamCode}_${item.taskDate}.pdf`}
-                      label="PDF"
-                      loadingLabel="..."
-                      iconClassName="w-3.5 h-3.5"
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 hover:bg-rose-100"
-                    />
-                  </div>
-                </div>
-              ))}
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                      <div className="text-xs space-y-0.5">
+                        <div className="font-bold">
+                          Peringatan Agenda:{" "}
+                          {b.blockType === "TEAM_ONLY" && b.teamName
+                            ? `${b.title} (Prioritas ${b.teamName})`
+                            : b.title}
+                        </div>
+                        {b.reason && (
+                          <p className="text-amber-900">{b.reason}</p>
+                        )}
+                        <p className="text-[11px] text-amber-700">
+                          Scope: {b.scope} ({b.startDate} s.d. {b.endDate}) ·
+                          Tetap boleh membuat LHP jika mendapat penugasan.
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </>
+              )}
+
+              {/* MODE KALENDER TIM */}
+              {mode === "team" && (
+                <>
+                  {selectedBlocks.map((b) => (
+                    <div
+                      key={b.id}
+                      className="rounded-xl p-3.5 border bg-amber-50 border-amber-200 text-amber-950 flex items-start gap-2.5 text-xs"
+                    >
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                      <div>
+                        <span className="font-bold">
+                          Agenda Admin: {b.title}
+                        </span>
+                        {b.reason ? ` — ${b.reason}` : ""} ({b.scope})
+                      </div>
+                    </div>
+                  ))}
+
+                  {selectedTeamLhps.length === 0 ? (
+                    <div className="py-8 text-center space-y-1">
+                      <p className="text-sm font-medium text-slate-600">
+                        Belum ada LHP pada tanggal ini
+                      </p>
+                      <p className="text-xs text-slate-400">
+                        Belum ada pegawai pada tim yang dipilih yang membuat LHP
+                        di tanggal ini.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {selectedTeamLhps.map((item) => (
+                        <div
+                          key={item.id}
+                          className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-2.5"
+                        >
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-bold text-slate-900 text-sm">
+                                {item.userName}
+                              </span>
+                              <span
+                                className="px-2 py-0.5 rounded-full text-[10px] font-bold text-white"
+                                style={{
+                                  backgroundColor: item.teamColor || "#0284c7",
+                                }}
+                              >
+                                {item.teamCode}
+                              </span>
+                              {item.status === "FINAL" ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200">
+                                  <CheckCircle2 className="w-3 h-3" /> Final
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                                  <Clock className="w-3 h-3" /> Draft
+                                </span>
+                              )}
+                              {item.gpsStatus === "VERIFIED" ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  <MapPin className="w-3 h-3" /> GPS
+                                  Terverifikasi
+                                </span>
+                              ) : item.gpsStatus === "DATE_MISMATCH" ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                                  <AlertTriangle className="w-3 h-3" /> Tanggal
+                                  Beda
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600">
+                                  Tanpa GPS
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs font-medium text-slate-800">
+                              Tujuan: {item.destination}
+                            </div>
+                            <div className="text-[11px] text-slate-500 line-clamp-1">
+                              {item.perihal} · {item.photoCount} foto
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Link
+                              href={`/lhp/${item.id}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                            >
+                              <Eye className="w-3.5 h-3.5" /> Detail
+                            </Link>
+                            <DownloadButton
+                              url={`/api/lhps/${item.id}/pdf?mode=lhp`}
+                              fallbackFileName={`LHP_${item.teamCode}_${item.taskDate}.pdf`}
+                              label="PDF"
+                              loadingLabel="..."
+                              iconClassName="w-3.5 h-3.5"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                            />
+                            <DownloadButton
+                              url={`/api/lhps/${item.id}/docx?mode=lhp`}
+                              fallbackFileName={`LHP_${item.teamCode}_${item.taskDate}.docx`}
+                              label="Word"
+                              loadingLabel="..."
+                              iconClassName="w-3.5 h-3.5"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 border border-sky-200 text-xs font-semibold text-sky-800 hover:bg-sky-100"
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
             </div>
-          )}
+          </div>
         </div>
       )}
     </div>
