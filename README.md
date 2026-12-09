@@ -49,10 +49,18 @@ Aplikasi web **Mobile-First & PWA-ready** untuk menyusun Laporan Hasil Perjalana
   - Validasi *magic bytes* ZIP/XLSX, batas ukuran 5MB, dan batas 500 baris per impor.
 - Manajemen akun pegawai (username & password minimal **5 karakter**), manajemen tim & anggota cepat untuk 40+ pegawai (pencarian, *Pilih Semua*, toggle Ketua Tim), serta pengaturan Kepala BPS.
 
-### 8. Pengalaman Pengguna (UX)
+### 8. Pengalaman Pengguna (UX) & Identitas Visual
+- **Rebranding Logo SIPANDU:** Menggunakan simbol **Pin-S** (App Icon 1:1 untuk ikon HP, favicon, sidebar, dan mobile header) serta **Logo Horizontal** pada halaman login, dengan tetap mempertahankan logo resmi BPS & SPKRT di dalam dokumen ekspor LHP.
 - **Beranda Minimalis:** Sapaan otomatis sesuai waktu, ringkasan KPI, filter/pencarian, dan **pagination server-side** (10 item per halaman).
 - **Toast Notification Global:** Notifikasi pop-up minimalis untuk setiap aksi simpan, finalisasi, import/export, maupun galat (tetap tampil mulus lintas perpindahan halaman).
 - **Dialog Konfirmasi Standar** pada seluruh aksi hapus/penting serta navigasi responsif (Sidebar desktop & Bottom Bar mobile).
+
+### 9. Instalasi Sebagai Aplikasi di HP (Android & iPhone — PWA / WebAPK)
+SIPANDU mendukung **Progressive Web App (PWA) penuh**, sehingga dapat dipasang langsung di layar utama & *App Drawer* HP tanpa perlu membagikan file `.apk` manual atau melewati Google Play Store:
+- **Android (Chrome):** Buka `https://lhp-bpsgarut.vercel.app/`, login, lalu ketuk tombol **Pasang** di bilah atas (atau menu `⋮ → Install aplikasi`). Aplikasi otomatis terpasang sebagai **WebAPK** layar penuh tanpa *address bar*, dilengkapi *splash screen*, ikon *maskable* Pin-S, serta *long-press shortcuts* (**Jepret Foto** & **Buat LHP**).
+- **iPhone / iPad (Safari):** Ketuk tombol **Pasang** untuk panduan singkat, atau ketuk ikon **Bagikan (Share) → Tambahkan ke Layar Utama**.
+- **Auto-Update & Aman:** Seluruh data & pembaruan fitur otomatis sinkron tanpa perlu install ulang. Service Worker (`public/sw.js`) tidak pernah meng-cache `/api/*` maupun data sensitif pengguna, serta menyediakan halaman `offline.html` yang ramah saat sinyal putus di lapangan.
+- **Buku Panduan Pengguna:** Tersedia panduan lengkap bergambar dan ramah pemula pada berkas [`Panduan_Pengguna_SIPANDU_BPS_Garut.pdf`](./Panduan_Pengguna_SIPANDU_BPS_Garut.pdf).
 
 ---
 
