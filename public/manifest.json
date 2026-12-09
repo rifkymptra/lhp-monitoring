@@ -1,17 +1,33 @@
 {
-  "name": "SIPANDU - Sistem Informasi Perjalanan Dinas Terpadu",
+  "id": "/dashboard",
+  "name": "SIPANDU — Sistem Informasi Perjalanan Dinas Terpadu",
   "short_name": "SIPANDU",
-  "description": "Auto-generate Laporan Hasil Perjalanan Dinas & Monitoring Lapangan",
+  "description": "Generator LHP otomatis (DOCX & PDF), Kalender Anti-Bentrok, Bank Foto Lapangan, dan Monitoring BPS Kabupaten Garut.",
+  "lang": "id",
   "start_url": "/dashboard",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#f8fafc",
+  "background_color": "#ffffff",
   "theme_color": "#0f4c81",
   "orientation": "portrait",
   "icons": [
     {
-      "src": "/bps_logo.webp",
-      "sizes": "any",
-      "type": "image/webp"
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
   "shortcuts": [
@@ -19,13 +35,27 @@
       "name": "Jepret Bukti Lapangan",
       "short_name": "Jepret Foto",
       "description": "Ambil foto kegiatan langsung ke Bank Foto dalam 5 detik",
-      "url": "/photos?capture=1"
+      "url": "/photos?capture=1",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     },
     {
       "name": "Buat LHP Baru",
       "short_name": "Buat LHP",
-      "description": "Buat Laporan Hasil Perjalanan Dinas",
-      "url": "/lhp/new"
+      "description": "Buat Laporan Hasil Perjalanan Dinas baru",
+      "url": "/lhp/new",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }

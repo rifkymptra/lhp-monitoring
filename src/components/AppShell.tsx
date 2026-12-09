@@ -11,12 +11,14 @@ import {
   LogOut,
   MapPin,
   Settings,
+  Smartphone,
   Sparkles,
   UserCircle2,
 } from "lucide-react";
 import type { CurrentUser } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { usePwa } from "@/components/PwaProvider";
 
 export function AppShell({
   user,
@@ -27,6 +29,7 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const pwa = usePwa();
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -144,6 +147,16 @@ export function AppShell({
               </span>
             )}
           </div>
+          {pwa.canInstall && (
+            <button
+              type="button"
+              onClick={pwa.triggerInstall}
+              className="w-full mb-2 flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold bg-sky-600/20 text-sky-200 hover:bg-sky-600/30 border border-sky-500/30 transition cursor-pointer"
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              Pasang Aplikasi
+            </button>
+          )}
           <button
             onClick={() => setLogoutConfirmOpen(true)}
             className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition cursor-pointer"
@@ -172,6 +185,17 @@ export function AppShell({
           </div>
         </Link>
         <div className="flex items-center gap-1">
+          {pwa.canInstall && (
+            <button
+              type="button"
+              onClick={pwa.triggerInstall}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 mr-0.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold transition cursor-pointer shadow-xs"
+              title="Pasang Aplikasi di HP"
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              Pasang
+            </button>
+          )}
           {user.role === "ADMIN" && (
             <Link
               href="/admin"

@@ -11,6 +11,8 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith("/_next") ||
     pathname.startsWith("/assets") ||
     pathname.startsWith("/icons") ||
+    pathname === "/sw.js" ||
+    pathname === "/offline.html" ||
     (!pathname.startsWith("/api/") &&
       !pathname.startsWith("/uploads") &&
       /\.(svg|webp|png|jpe?g|gif|ico|json)$/i.test(pathname))
