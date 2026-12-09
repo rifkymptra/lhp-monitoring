@@ -199,10 +199,16 @@ export function AppShell({
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 md:pl-64 pb-20 md:pb-8">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <main className="flex-1 md:pl-64 pb-20 md:pb-6 flex flex-col min-h-screen">
+        <div className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
           {children}
         </div>
+        <footer className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-2">
+          <div className="border-t border-slate-200/70 pt-3 flex flex-col sm:flex-row items-center justify-between gap-1 text-[11px] text-slate-400">
+            <span>SIPANDU · BPS Kabupaten Garut</span>
+            <span>&copy; 2026 Dibuat oleh Rifky Maulana Putra</span>
+          </div>
+        </footer>
       </main>
 
       {/* Mobile Bottom Navigation — Material 3 Active Pill Style */}

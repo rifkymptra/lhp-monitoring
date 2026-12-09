@@ -128,6 +128,15 @@ export default function LoginPage() {
             </span>
           </div>
         </div>
+
+        <p className="mt-6 text-center text-[11px] leading-relaxed text-sky-200/65">
+          &copy; 2026 SIPANDU · BPS Kabupaten Garut
+          <br />
+          Dibuat oleh{" "}
+          <span className="text-sky-100/90 font-medium">
+            Rifky Maulana Putra
+          </span>
+        </p>
       </div>
     </div>
   );

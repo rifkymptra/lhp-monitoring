@@ -120,3 +120,9 @@ Aplikasi ini dirancang bebas *vendor lock-in*:
    - `DATABASE_URL` → PostgreSQL lokal VPS
    - `STORAGE_PROVIDER="local"`
 4. Bangun & jalankan memakai `Dockerfile` yang sudah tersedia (`next.config.ts` otomatis mengaktifkan `output: "standalone"` saat tidak berjalan di Vercel).
+
+---
+
+## Pengembang
+
+Dibuat oleh **Rifky Maulana Putra** (2026) untuk mendukung pengelolaan Perjalanan Dinas di **BPS Kabupaten Garut**.
