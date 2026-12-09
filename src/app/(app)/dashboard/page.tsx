@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { formatIndonesianDate } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { DownloadButton } from "@/components/DownloadButton";
 import { LiveCameraModal } from "@/components/LiveCameraModal";
 import { useToast } from "@/components/ToastProvider";
 import {
@@ -573,32 +574,35 @@ export default function DashboardPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <a
-                    href={`/api/lhps/${item.id}/docx?mode=lhp`}
+                  <DownloadButton
+                    url={`/api/lhps/${item.id}/docx?mode=lhp`}
+                    fallbackFileName={`LHP_${item.teamCode}_${item.taskDate}.docx`}
+                    label="LHP DOCX"
+                    loadingLabel="DOCX..."
+                    iconClassName="w-3.5 h-3.5 text-sky-700"
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-sky-50 hover:border-sky-300 text-xs font-semibold text-slate-700 transition"
                     title="Unduh LHP Saja (.docx)"
-                  >
-                    <Download className="w-3.5 h-3.5 text-sky-700" />
-                    LHP DOCX
-                  </a>
-                  <a
-                    href={`/api/lhps/${item.id}/pdf?mode=lhp`}
+                  />
+                  <DownloadButton
+                    url={`/api/lhps/${item.id}/pdf?mode=lhp`}
+                    fallbackFileName={`LHP_${item.teamCode}_${item.taskDate}.pdf`}
+                    label="LHP PDF"
+                    loadingLabel="PDF..."
+                    iconClassName="w-3.5 h-3.5 text-rose-600"
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-rose-50 hover:border-rose-300 text-xs font-semibold text-slate-700 transition"
                     title="Unduh LHP Saja (.pdf)"
-                  >
-                    <Download className="w-3.5 h-3.5 text-rose-600" />
-                    LHP PDF
-                  </a>
+                  />
                   {(item.teamFormType === "SPKRT_2027" ||
                     item.teamFormType === "CUSTOM_BUILDER") && (
-                    <a
-                      href={`/api/lhps/${item.id}/docx?mode=full`}
+                    <DownloadButton
+                      url={`/api/lhps/${item.id}/docx?mode=full`}
+                      fallbackFileName={`FORM_DAN_LHP_${item.teamCode}_${item.taskDate}.docx`}
+                      label="Form+LHP"
+                      loadingLabel="Memuat..."
+                      iconClassName="w-3.5 h-3.5 text-sky-700"
                       className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-xs font-bold text-sky-800 transition"
                       title="Unduh Form Pengawasan + LHP (.docx)"
-                    >
-                      <Download className="w-3.5 h-3.5 text-sky-700" />
-                      Form+LHP
-                    </a>
+                    />
                   )}
                   <Link
                     href={`/lhp/${item.id}`}

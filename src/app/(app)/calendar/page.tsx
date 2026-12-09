@@ -17,6 +17,7 @@ import {
   Users,
 } from "lucide-react";
 import { formatIndonesianDate } from "@/lib/utils";
+import { DownloadButton } from "@/components/DownloadButton";
 
 interface CalendarLhp {
   id: string;
@@ -579,12 +580,14 @@ export default function CalendarPage() {
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                <a
-                  href={`/api/lhps/${selectedLhp.id}/docx`}
+                <DownloadButton
+                  url={`/api/lhps/${selectedLhp.id}/docx`}
+                  fallbackFileName={`LHP_${selectedLhp.teamCode}_${selectedLhp.taskDate}.docx`}
+                  label="DOCX"
+                  loadingLabel="..."
+                  iconClassName="w-3.5 h-3.5"
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-sky-200 text-xs font-semibold text-sky-800 hover:bg-sky-100"
-                >
-                  <Download className="w-3.5 h-3.5" /> DOCX
-                </a>
+                />
                 <Link
                   href={`/lhp/${selectedLhp.id}`}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-700 text-white text-xs font-semibold hover:bg-sky-800"
@@ -717,18 +720,22 @@ export default function CalendarPage() {
                     >
                       <Eye className="w-3.5 h-3.5" /> Detail
                     </Link>
-                    <a
-                      href={`/api/lhps/${item.id}/docx?mode=lhp`}
+                    <DownloadButton
+                      url={`/api/lhps/${item.id}/docx?mode=lhp`}
+                      fallbackFileName={`LHP_${item.teamCode}_${item.taskDate}.docx`}
+                      label="DOCX"
+                      loadingLabel="..."
+                      iconClassName="w-3.5 h-3.5"
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 border border-sky-200 text-xs font-semibold text-sky-800 hover:bg-sky-100"
-                    >
-                      <Download className="w-3.5 h-3.5" /> DOCX
-                    </a>
-                    <a
-                      href={`/api/lhps/${item.id}/pdf?mode=lhp`}
+                    />
+                    <DownloadButton
+                      url={`/api/lhps/${item.id}/pdf?mode=lhp`}
+                      fallbackFileName={`LHP_${item.teamCode}_${item.taskDate}.pdf`}
+                      label="PDF"
+                      loadingLabel="..."
+                      iconClassName="w-3.5 h-3.5"
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 hover:bg-rose-100"
-                    >
-                      <Download className="w-3.5 h-3.5" /> PDF
-                    </a>
+                    />
                   </div>
                 </div>
               ))}

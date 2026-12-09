@@ -14,6 +14,7 @@ import {
   MapPin,
 } from "lucide-react";
 import { formatIndonesianDate } from "@/lib/utils";
+import { DownloadButton } from "@/components/DownloadButton";
 import type { MapPinItem } from "@/components/MonitoringMap";
 
 const MonitoringMap = dynamic(
@@ -319,13 +320,15 @@ export default function MonitoringPage() {
                         >
                           <Eye className="w-3.5 h-3.5" /> Detail
                         </Link>
-                        <a
-                          href={`/api/lhps/${item.id}/pdf`}
+                        <DownloadButton
+                          url={`/api/lhps/${item.id}/pdf`}
+                          fallbackFileName={`LHP_${item.teamCode}_${item.taskDate}.pdf`}
+                          label="PDF"
+                          loadingLabel="..."
+                          iconClassName="w-3.5 h-3.5"
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-xs font-semibold text-rose-700 hover:bg-rose-100"
                           title="Unduh PDF"
-                        >
-                          <Download className="w-3.5 h-3.5" /> PDF
-                        </a>
+                        />
                       </div>
                     </td>
                   </tr>

@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useToast } from "@/components/ToastProvider";
+import { downloadFileSafely } from "@/lib/download-client";
 import type { CustomFormSchema } from "@/lib/custom-form";
 
 interface AdminUser {
@@ -334,12 +335,23 @@ export default function AdminPage() {
     }
   }
 
-  function downloadExcelTemplate() {
+  async function downloadExcelTemplate() {
     toast.info(
-      "Mengunduh template Excel...",
+      "Menyiapkan template Excel...",
       "template-import-pegawai-sipandu.xlsx"
     );
-    window.location.href = "/api/admin/users/import/template";
+    const res = await downloadFileSafely(
+      "/api/admin/users/import/template",
+      "template-import-pegawai-sipandu.xlsx"
+    );
+    if (res.ok) {
+      toast.success("Template Excel berhasil diunduh!", res.fileName);
+    } else {
+      toast.error(
+        "Gagal mengunduh template Excel",
+        res.error || "Silakan coba lagi."
+      );
+    }
   }
 
   // --- TEAMS ---

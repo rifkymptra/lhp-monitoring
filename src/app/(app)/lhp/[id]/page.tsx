@@ -10,13 +10,15 @@ import type { CustomFormSchema, CustomFormValues } from "@/lib/custom-form";
 
 export default async function EditLhpPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ saved?: string }>;
 }) {
   const currentUser = await getCurrentUser();
   if (!currentUser) redirect("/login");
 
-  const { id } = await params;
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
   if (!isValidUuid(id)) notFound();
   const [row] = await db
     .select({
@@ -62,6 +64,13 @@ export default async function EditLhpPage({
     <LhpEditor
       readOnly={!isOwner && currentUser.role !== "ADMIN"}
       showGpsInfo={currentUser.canMonitor && !isOwner}
+      justSaved={
+        sp.saved === "final"
+          ? "FINAL"
+          : sp.saved === "draft"
+            ? "DRAFT"
+            : undefined
+      }
       initialLhp={{
         ...row,
         teamFormSchema:

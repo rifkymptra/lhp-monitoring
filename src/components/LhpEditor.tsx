@@ -5,12 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowLeft,
   Camera,
   Check,
   CheckCircle2,
   Download,
   ExternalLink,
+  FileText,
   ImagePlus,
   Images,
   Info,
@@ -30,6 +32,7 @@ import {
 } from "@/lib/photo-client";
 import { LiveCameraModal } from "@/components/LiveCameraModal";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { DownloadButton } from "@/components/DownloadButton";
 import { useToast } from "@/components/ToastProvider";
 import { SpkrtFormSection } from "@/components/SpkrtFormSection";
 import { CustomFormSection } from "@/components/CustomFormSection";
@@ -116,6 +119,7 @@ export function LhpEditor({
   initialBankPhotoIds,
   readOnly = false,
   showGpsInfo = false,
+  justSaved,
 }: {
   initialLhp?: InitialLhp;
   defaultDate?: string;
@@ -123,11 +127,16 @@ export function LhpEditor({
   initialBankPhotoIds?: string[];
   readOnly?: boolean;
   showGpsInfo?: boolean;
+  justSaved?: "DRAFT" | "FINAL";
 }) {
   const router = useRouter();
   const toast = useToast();
   const isEditing = Boolean(initialLhp);
   const nativeCameraInputRef = useRef<HTMLInputElement | null>(null);
+  const exportSectionRef = useRef<HTMLDivElement | null>(null);
+  const [highlightExport, setHighlightExport] = useState(
+    justSaved === "FINAL"
+  );
 
   const [teams, setTeams] = useState<TeamOption[]>([]);
   const [hasSignature, setHasSignature] = useState<boolean>(true);
@@ -205,6 +214,32 @@ export function LhpEditor({
     onConfirm: () => Promise<void> | void;
   } | null>(null);
   const [confirmLoading, setConfirmLoading] = useState(false);
+
+  // Auto-scroll ke panel Unduh Dokumen setelah baru saja membuat & memfinalisasi LHP
+  useEffect(() => {
+    if (justSaved === "FINAL" && exportSectionRef.current) {
+      const t1 = setTimeout(() => {
+        exportSectionRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "center",
+        });
+      }, 220);
+      const t2 = setTimeout(() => setHighlightExport(false), 4500);
+      return () => {
+        clearTimeout(t1);
+        clearTimeout(t2);
+      };
+    }
+  }, [justSaved]);
+
+  function scrollToExportPanel() {
+    exportSectionRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "center",
+    });
+    setHighlightExport(true);
+    setTimeout(() => setHighlightExport(false), 2600);
+  }
 
   // Load teams, signature status & Bank Foto Lapangan
   useEffect(() => {
@@ -718,7 +753,9 @@ export function LhpEditor({
             : "Anda dapat melanjutkan pengisian kapan saja."
         );
 
-        router.push(`/lhp/${lhpId}`);
+        router.push(
+          `/lhp/${lhpId}?saved=${targetStatus === "FINAL" ? "final" : "draft"}`
+        );
         router.refresh();
         return;
       } else {
@@ -758,9 +795,12 @@ export function LhpEditor({
             ? "LHP berhasil difinalisasi!"
             : "Draft LHP diperbarui",
           targetStatus === "FINAL"
-            ? "Dokumen Word & PDF sudah siap diunduh."
+            ? "Silakan klik tombol Unduh PDF atau Word di bawah."
             : "Perubahan draft telah disimpan."
         );
+        if (targetStatus === "FINAL") {
+          setTimeout(() => scrollToExportPanel(), 150);
+        }
         router.refresh();
       }
     } catch (err) {
@@ -960,68 +1000,15 @@ export function LhpEditor({
         </div>
 
         {isEditing && initialLhp && (
-          <div className="flex flex-wrap items-center gap-2">
-            {hasStructuredForm ? (
-              <>
-                <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 shadow-xs">
-                  <span className="text-[11px] font-bold text-slate-500 pr-1">
-                    LHP Saja:
-                  </span>
-                  <a
-                    href={`/api/lhps/${initialLhp.id}/docx?mode=lhp`}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 text-xs font-bold transition"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    DOCX
-                  </a>
-                  <a
-                    href={`/api/lhps/${initialLhp.id}/pdf?mode=lhp`}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-800 text-xs font-bold transition"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    PDF
-                  </a>
-                </div>
-
-                <div className="flex items-center gap-1.5 bg-sky-50 border border-sky-200 rounded-xl px-2.5 py-1.5 shadow-xs">
-                  <span className="text-[11px] font-bold text-sky-900 pr-1">
-                    Form + LHP:
-                  </span>
-                  <a
-                    href={`/api/lhps/${initialLhp.id}/docx?mode=full`}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold transition"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    DOCX
-                  </a>
-                  <a
-                    href={`/api/lhps/${initialLhp.id}/pdf?mode=full`}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    PDF
-                  </a>
-                </div>
-              </>
-            ) : (
-              <>
-                <a
-                  href={`/api/lhps/${initialLhp.id}/docx`}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-50 border border-sky-200 hover:bg-sky-100 text-sky-800 text-xs font-bold transition"
-                >
-                  <Download className="w-4 h-4" />
-                  Unduh DOCX
-                </a>
-                <a
-                  href={`/api/lhps/${initialLhp.id}/pdf`}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-800 text-xs font-bold transition"
-                >
-                  <Download className="w-4 h-4" />
-                  Unduh PDF
-                </a>
-              </>
-            )}
-          </div>
+          <button
+            type="button"
+            onClick={scrollToExportPanel}
+            className="inline-flex items-center gap-2 self-start sm:self-center px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition cursor-pointer"
+          >
+            <Download className="w-4 h-4" />
+            Unduh PDF / Word
+            <ArrowDown className="w-3.5 h-3.5" />
+          </button>
         )}
       </div>
 
@@ -1465,6 +1452,137 @@ export function LhpEditor({
             )}
             {status === "FINAL" ? "Perbarui LHP Final" : "Simpan & Finalisasi"}
           </button>
+        </div>
+      )}
+
+      {/* Spotlight Export Panel — Tampil menonjol tepat di bagian bawah setelah LHP tersimpan */}
+      {isEditing && initialLhp && (
+        <div
+          ref={exportSectionRef}
+          className={`rounded-2xl border-2 p-5 sm:p-6 transition-all duration-300 ${
+            status === "FINAL"
+              ? "border-emerald-300 bg-gradient-to-br from-emerald-50/95 via-white to-sky-50/90 shadow-md"
+              : "border-sky-200 bg-gradient-to-br from-sky-50/80 via-white to-slate-50 shadow-sm"
+          } ${
+            highlightExport
+              ? "ring-4 ring-emerald-400/40 scale-[1.005]"
+              : ""
+          }`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <div className="flex items-start gap-3">
+              <div
+                className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 shadow-xs ${
+                  status === "FINAL"
+                    ? "bg-emerald-600 text-white"
+                    : "bg-sky-700 text-white"
+                }`}
+              >
+                {status === "FINAL" ? (
+                  <CheckCircle2 className="w-6 h-6" />
+                ) : (
+                  <FileText className="w-5 h-5" />
+                )}
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base sm:text-lg font-bold text-slate-900">
+                    {status === "FINAL"
+                      ? "Dokumen LHP Siap Diunduh!"
+                      : "Unduh Dokumen (Status Draft)"}
+                  </h2>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                      status === "FINAL"
+                        ? "bg-emerald-100 text-emerald-800"
+                        : "bg-amber-100 text-amber-800"
+                    }`}
+                  >
+                    {status === "FINAL" ? "FINAL" : "DRAFT"}
+                  </span>
+                </div>
+                <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
+                  Pilih format <strong>PDF</strong> (siap cetak / kirim) atau{" "}
+                  <strong>Word (.docx)</strong> jika masih perlu diedit manual.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {hasStructuredForm ? (
+            <div className="grid sm:grid-cols-2 gap-3.5">
+              {/* Kartu 1: LHP Saja */}
+              <div className="rounded-xl bg-white border border-slate-200 p-4 flex flex-col justify-between gap-3 shadow-2xs">
+                <div>
+                  <div className="text-sm font-bold text-slate-900">
+                    1. Lembar LHP Saja
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    1 halaman A4 rapi berisi uraian kegiatan, foto dokumentasi,
+                    dan tanda tangan (cocok untuk lampiran SPJ).
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <DownloadButton
+                    url={`/api/lhps/${initialLhp.id}/pdf?mode=lhp`}
+                    fallbackFileName={`LHP_${taskDate}.pdf`}
+                    label="Unduh PDF"
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-bold shadow-xs transition"
+                  />
+                  <DownloadButton
+                    url={`/api/lhps/${initialLhp.id}/docx?mode=lhp`}
+                    fallbackFileName={`LHP_${taskDate}.docx`}
+                    label="Unduh Word"
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs sm:text-sm font-bold shadow-xs transition"
+                  />
+                </div>
+              </div>
+
+              {/* Kartu 2: Form + LHP Lengkap */}
+              <div className="rounded-xl bg-sky-50/70 border border-sky-200 p-4 flex flex-col justify-between gap-3 shadow-2xs">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-bold text-sky-950">
+                      2. Paket Lengkap (Form + LHP)
+                    </span>
+                  </div>
+                  <p className="text-xs text-sky-900/75 mt-0.5">
+                    Kuesioner pengawasan lengkap dengan kop logo + lembar LHP di
+                    halaman terakhir.
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <DownloadButton
+                    url={`/api/lhps/${initialLhp.id}/pdf?mode=full`}
+                    fallbackFileName={`FORM_DAN_LHP_${taskDate}.pdf`}
+                    label="Unduh PDF"
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-bold shadow-xs transition"
+                  />
+                  <DownloadButton
+                    url={`/api/lhps/${initialLhp.id}/docx?mode=full`}
+                    fallbackFileName={`FORM_DAN_LHP_${taskDate}.docx`}
+                    label="Unduh Word"
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs sm:text-sm font-bold shadow-xs transition"
+                  />
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="grid sm:grid-cols-2 gap-3">
+              <DownloadButton
+                url={`/api/lhps/${initialLhp.id}/pdf`}
+                fallbackFileName={`LHP_${taskDate}.pdf`}
+                label="Unduh Dokumen PDF (Siap Cetak)"
+                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold shadow-sm transition"
+              />
+              <DownloadButton
+                url={`/api/lhps/${initialLhp.id}/docx`}
+                fallbackFileName={`LHP_${taskDate}.docx`}
+                label="Unduh Dokumen Word (.docx)"
+                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-sm font-bold shadow-sm transition"
+              />
+            </div>
+          )}
         </div>
       )}
     </div>
