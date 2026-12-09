@@ -91,8 +91,8 @@ export function AppShell({
         <div className="flex items-center gap-3 px-6 py-5 border-b border-slate-800">
           <div className="w-10 h-10 rounded-xl bg-white p-1.5 flex items-center justify-center shadow-sm shrink-0">
             <img
-              src="/bps_logo.webp"
-              alt="Logo BPS"
+              src="/sipandu-icon.png"
+              alt="Logo SIPANDU"
               className="w-full h-full object-contain"
             />
           </div>
@@ -172,8 +172,8 @@ export function AppShell({
         <Link href="/dashboard" className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-lg bg-white p-1 flex items-center justify-center shadow-xs shrink-0">
             <img
-              src="/bps_logo.webp"
-              alt="Logo BPS"
+              src="/sipandu-icon.png"
+              alt="Logo SIPANDU"
               className="w-full h-full object-contain"
             />
           </div>

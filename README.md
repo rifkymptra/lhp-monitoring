@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="public/sipandu-logo-horizontal.png" alt="SIPANDU — BPS Kabupaten Garut" width="340" />
+</p>
+
 # SIPANDU — Sistem Informasi Perjalanan Dinas Terpadu
 
 **Aplikasi Resmi Pengelolaan Laporan Hasil Perjalanan Dinas (LHP) — BPS Kabupaten Garut**

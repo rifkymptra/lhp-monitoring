@@ -5,7 +5,7 @@
  * - Menyediakan tampilan /offline.html yang ramah saat sinyal terputus di lapangan.
  */
 
-const CACHE_NAME = "sipandu-shell-v1";
+const CACHE_NAME = "sipandu-shell-v2";
 const PRECACHE_URLS = [
   "/offline.html",
   "/icons/icon-192.png",

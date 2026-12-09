@@ -38,27 +38,22 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-sky-950 via-blue-900 to-slate-900 px-4 py-10">
       <div className="w-full max-w-md">
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-white/95 border border-white/40 p-2.5 mb-4 shadow-xl">
-            <img
-              src="/bps_logo.webp"
-              alt="Logo BPS"
-              className="w-full h-full object-contain"
-            />
-          </div>
-          <h1 className="text-3xl font-bold tracking-tight text-white">
-            SIPANDU
-          </h1>
-          <p className="text-sky-200/80 text-sm mt-1">
-            Sistem Informasi Perjalanan Dinas Terpadu
-          </p>
-        </div>
-
         <div className="bg-white rounded-2xl shadow-2xl p-7 border border-slate-200/80">
-          <h2 className="text-lg font-semibold text-slate-900 mb-1">
+          <div className="flex flex-col items-center text-center pb-5 mb-6 border-b border-slate-100">
+            <img
+              src="/sipandu-logo-horizontal.png"
+              alt="SIPANDU — BPS Kabupaten Garut"
+              className="h-14 sm:h-16 w-auto object-contain"
+            />
+            <p className="text-xs text-slate-500 mt-2.5">
+              Sistem Informasi Perjalanan Dinas Terpadu
+            </p>
+          </div>
+
+          <h2 className="text-base font-semibold text-slate-900 mb-1">
             Masuk ke Akun Anda
           </h2>
-          <p className="text-xs text-slate-500 mb-6">
+          <p className="text-xs text-slate-500 mb-5">
             Gunakan username &amp; password yang telah dibuat oleh Admin.
           </p>
 
