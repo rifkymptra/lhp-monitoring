@@ -29,7 +29,7 @@ registerStdFonts(
   TimesItalicFont,
   TimesBoldItalicFont
 );
-import { fetchImageForDocument } from "@/lib/image-fetch";
+import { fetchImageForDocument, type FetchedImage } from "@/lib/image-fetch";
 import { formatIndonesianDate } from "@/lib/utils";
 import type { LhpDocumentData } from "@/lib/lhp-docx";
 import {
@@ -797,5 +797,184 @@ export async function generateLhpPdfBuffer(
     </Document>
   );
 
+  return Buffer.from(await renderToBuffer(doc));
+}
+
+type PdfImageCache = Map<string, Promise<FetchedImage | null>>;
+
+function fetchCachedPdfImage(
+  url: string,
+  cache: PdfImageCache
+): Promise<FetchedImage | null> {
+  let pending = cache.get(url);
+  if (!pending) {
+    pending = fetchImageForDocument(url);
+    cache.set(url, pending);
+  }
+  return pending;
+}
+
+/**
+ * Menggabungkan banyak LHP (mode LHP Saja) ke dalam 1 file PDF.
+ * Setiap LHP menempati 1 halaman A4 utuh berurutan dengan cache tanda tangan & foto.
+ */
+export async function generateBatchLhpPdfBuffer(
+  items: LhpDocumentData[],
+  title = "Rekap Gabungan LHP"
+): Promise<Buffer> {
+  const imageCache: PdfImageCache = new Map();
+
+  const pages = await Promise.all(
+    items.map(async (data, itemIdx) => {
+      const formattedDate = formatIndonesianDate(data.taskDate);
+      const signatureImg = data.signatureUrl
+        ? await fetchCachedPdfImage(data.signatureUrl, imageCache)
+        : null;
+
+      const loadedPhotos = (
+        await Promise.all(
+          data.photos.map(async (p) => {
+            const fetched = await fetchCachedPdfImage(p.imageUrl, imageCache);
+            return fetched
+              ? { dataUri: fetched.dataUri, caption: p.caption }
+              : null;
+          })
+        )
+      ).filter((p): p is NonNullable<typeof p> => p !== null);
+
+      const paragraphs = data.reportContent
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+
+      const renderPhotos = () => {
+        if (loadedPhotos.length === 0) {
+          return (
+            <Text style={styles.emptyPhoto}>(Belum ada foto dokumentasi)</Text>
+          );
+        }
+        if (loadedPhotos.length === 1) {
+          return (
+            <View style={{ alignItems: "center" }}>
+              <Image
+                src={loadedPhotos[0].dataUri}
+                style={{
+                  width: 310,
+                  height: 175,
+                  objectFit: "contain",
+                }}
+              />
+              {loadedPhotos[0].caption ? (
+                <Text style={styles.caption}>{loadedPhotos[0].caption}</Text>
+              ) : null}
+            </View>
+          );
+        }
+
+        const gridH = loadedPhotos.length <= 2 ? 135 : 98;
+        return (
+          <View style={styles.photoGrid}>
+            {loadedPhotos.map((photo, idx) => (
+              <View key={idx} style={styles.photoCard} wrap={false}>
+                <Image
+                  src={photo.dataUri}
+                  style={{
+                    width: "100%",
+                    height: gridH,
+                    objectFit: "contain",
+                  }}
+                />
+                {photo.caption ? (
+                  <Text style={styles.caption}>{photo.caption}</Text>
+                ) : null}
+              </View>
+            ))}
+          </View>
+        );
+      };
+
+      return (
+        <Page key={data.id || String(itemIdx)} size="A4" style={styles.lhpPage}>
+          <Text style={styles.title}>LAPORAN PERJALANAN DINAS</Text>
+
+          <View style={styles.table}>
+            <View style={styles.row}>
+              <View style={styles.leftGroup}>
+                <Text style={styles.labelLeft}>Tujuan</Text>
+                <Text style={styles.colon}>:</Text>
+                <Text style={styles.value}>{data.destination}</Text>
+              </View>
+              <View style={styles.rightGroup}>
+                <Text style={styles.labelRight}>Nama</Text>
+                <Text style={styles.colon}>:</Text>
+                <Text style={styles.value}>{data.userName}</Text>
+              </View>
+            </View>
+
+            <View style={styles.row}>
+              <View style={styles.leftGroup}>
+                <Text style={styles.labelLeft}>Tanggal Tugas</Text>
+                <Text style={styles.colon}>:</Text>
+                <Text style={styles.value}>{formattedDate}</Text>
+              </View>
+              <View style={styles.rightCentered}>
+                <Text>Tanda Tangan</Text>
+              </View>
+            </View>
+
+            <View style={styles.row}>
+              <View style={styles.leftGroup}>
+                <Text style={styles.labelLeft}>Perihal</Text>
+                <Text style={styles.colon}>:</Text>
+                <Text style={styles.value}>{data.perihal}</Text>
+              </View>
+              <View style={styles.signatureBox}>
+                {signatureImg ? (
+                  <Image
+                    src={signatureImg.dataUri}
+                    style={styles.signatureImg}
+                  />
+                ) : (
+                  <Text> </Text>
+                )}
+              </View>
+            </View>
+
+            <Text style={styles.sectionHeader}>Laporan Kegiatan</Text>
+
+            <View style={styles.narrativeBox}>
+              {paragraphs.length > 0 ? (
+                paragraphs.map((p, idx) => (
+                  <Text key={idx} style={styles.paragraph}>
+                    {p}
+                  </Text>
+                ))
+              ) : (
+                <Text style={styles.paragraph}>-</Text>
+              )}
+            </View>
+
+            <View style={styles.photoBox} wrap={false}>
+              {data.teamFormType === "SPKRT_2027" ? (
+                <Text
+                  style={{
+                    fontFamily: "Times-Bold",
+                    fontSize: 9.5,
+                    alignSelf: "flex-start",
+                    marginBottom: 5,
+                  }}
+                >
+                  DOKUMENTASI KEGIATAN LAPANGAN :
+                </Text>
+              ) : null}
+              {renderPhotos()}
+            </View>
+          </View>
+        </Page>
+      );
+    })
+  );
+
+  const doc = <Document title={title}>{pages}</Document>;
   return Buffer.from(await renderToBuffer(doc));
 }

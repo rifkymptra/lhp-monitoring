@@ -130,6 +130,16 @@ export async function GET(req: Request) {
     .where(whereClause);
 
   const totalFiltered = countRow?.count ?? 0;
+
+  // Ambil daftar ID hasil filter (urut tanggal menaik, maks 25) untuk fitur "Pilih Semua Hasil Filter" ekspor gabungan
+  const filteredIdRows = await db
+    .select({ id: lhps.id })
+    .from(lhps)
+    .innerJoin(teams, eq(lhps.teamId, teams.id))
+    .where(whereClause)
+    .orderBy(lhps.taskDate, lhps.createdAt)
+    .limit(25);
+  const filteredIds = filteredIdRows.map((r) => r.id);
   const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
   const safePage = Math.min(page, totalPages);
   const offset = (safePage - 1) * pageSize;
@@ -183,6 +193,7 @@ export async function GET(req: Request) {
     })),
     summary,
     teams: Array.from(usedTeamsMap.values()),
+    filteredIds,
     pagination: {
       page: safePage,
       pageSize,

@@ -106,3 +106,68 @@ export async function downloadFileSafely(
     };
   }
 }
+
+/**
+ * Mengunduh berkas gabungan dari endpoint POST (mis. batch-pdf / batch-docx) secara aman.
+ */
+export async function downloadFileFromPostSafely(
+  url: string,
+  payload: Record<string, unknown>,
+  fallbackFileName = "rekap-lhp-sipandu"
+): Promise<DownloadResult> {
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      credentials: "same-origin",
+    });
+
+    if (!res.ok) {
+      let serverMsg: string | undefined;
+      const contentType = res.headers.get("content-type") || "";
+      if (contentType.includes("application/json")) {
+        try {
+          const data = (await res.json()) as { error?: string };
+          serverMsg = data?.error;
+        } catch {
+          // ignore
+        }
+      }
+      return {
+        ok: false,
+        error: friendlyErrorForStatus(res.status, serverMsg),
+      };
+    }
+
+    const blob = await res.blob();
+    if (!blob || blob.size === 0) {
+      return {
+        ok: false,
+        error: "Berkas gabungan yang diterima kosong. Silakan coba lagi.",
+      };
+    }
+
+    const fileName = parseFilenameFromHeader(
+      res.headers.get("content-disposition"),
+      fallbackFileName
+    );
+
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+
+    return { ok: true, fileName };
+  } catch {
+    return {
+      ok: false,
+      error:
+        "Koneksi internet terputus atau server sedang sibuk. Periksa jaringan Anda lalu coba lagi.",
+    };
+  }
+}

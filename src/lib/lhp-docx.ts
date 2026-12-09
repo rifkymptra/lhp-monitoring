@@ -861,18 +861,49 @@ async function buildCustomBuilderFormPages(
   ];
 }
 
-export async function generateLhpDocxBuffer(
-  data: LhpDocumentData
-): Promise<Buffer> {
+type ImageCache = Map<string, Promise<FetchedImage | null>>;
+
+function fetchCachedImage(
+  url: string,
+  cache?: ImageCache
+): Promise<FetchedImage | null> {
+  if (!cache) return fetchImageForDocument(url);
+  let pending = cache.get(url);
+  if (!pending) {
+    pending = fetchImageForDocument(url);
+    cache.set(url, pending);
+  }
+  return pending;
+}
+
+const A4_SECTION_PROPS = {
+  page: {
+    size: {
+      width: 11907,
+      height: 16840,
+    },
+    margin: {
+      top: 1021,
+      right: 1021,
+      bottom: 720,
+      left: 1021,
+    },
+  },
+};
+
+async function buildSingleLhpDocxElements(
+  data: LhpDocumentData,
+  imageCache?: ImageCache
+) {
   const formattedDate = formatIndonesianDate(data.taskDate);
   const signatureImg = data.signatureUrl
-    ? await fetchImageForDocument(data.signatureUrl)
+    ? await fetchCachedImage(data.signatureUrl, imageCache)
     : null;
 
   const loadedPhotos = (
     await Promise.all(
       data.photos.map(async (p) => {
-        const fetched = await fetchImageForDocument(p.imageUrl);
+        const fetched = await fetchCachedImage(p.imageUrl, imageCache);
         return fetched ? { ...fetched, caption: p.caption } : null;
       })
     )
@@ -1215,6 +1246,36 @@ export async function generateLhpDocxBuffer(
     ],
   });
 
+  const lhpHeadingAndTable: (Paragraph | Table)[] = [
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { after: 280 },
+      children: [
+        new TextRun({
+          text: "LAPORAN PERJALANAN DINAS",
+          font: "Times New Roman",
+          bold: true,
+          size: 28,
+        }),
+      ],
+    }),
+    mainTable,
+  ];
+
+  return {
+    formattedDate,
+    signatureImg,
+    loadedPhotos,
+    lhpHeadingAndTable,
+  };
+}
+
+export async function generateLhpDocxBuffer(
+  data: LhpDocumentData
+): Promise<Buffer> {
+  const { formattedDate, signatureImg, loadedPhotos, lhpHeadingAndTable } =
+    await buildSingleLhpDocxElements(data);
+
   const children: (Paragraph | Table)[] = [];
 
   if (
@@ -1247,43 +1308,41 @@ export async function generateLhpDocxBuffer(
     children.push(...customPages);
   }
 
-  children.push(
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { after: 280 },
-      children: [
-        new TextRun({
-          text: "LAPORAN PERJALANAN DINAS",
-          font: "Times New Roman",
-          bold: true,
-          size: 28,
-        }),
-      ],
-    }),
-    mainTable
-  );
+  children.push(...lhpHeadingAndTable);
 
   const doc = new Document({
     sections: [
       {
-        properties: {
-          page: {
-            size: {
-              width: 11907,
-              height: 16840,
-            },
-            margin: {
-              top: 1021,
-              right: 1021,
-              bottom: 720,
-              left: 1021,
-            },
-          },
-        },
+        properties: A4_SECTION_PROPS,
         children,
       },
     ],
   });
 
+  return Buffer.from(await Packer.toBuffer(doc));
+}
+
+/**
+ * Menggabungkan banyak LHP (mode LHP Saja) ke dalam 1 file Word (.docx).
+ * Setiap LHP otomatis berada di section/halaman A4 baru yang rapi dan utuh.
+ */
+export async function generateBatchLhpDocxBuffer(
+  items: LhpDocumentData[]
+): Promise<Buffer> {
+  const imageCache: ImageCache = new Map();
+  const sections = await Promise.all(
+    items.map(async (item) => {
+      const { lhpHeadingAndTable } = await buildSingleLhpDocxElements(
+        { ...item, mode: "lhp" },
+        imageCache
+      );
+      return {
+        properties: A4_SECTION_PROPS,
+        children: lhpHeadingAndTable,
+      };
+    })
+  );
+
+  const doc = new Document({ sections });
   return Buffer.from(await Packer.toBuffer(doc));
 }

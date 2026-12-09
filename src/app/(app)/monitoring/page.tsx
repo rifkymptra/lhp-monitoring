@@ -6,9 +6,9 @@ import Link from "next/link";
 import {
   AlertTriangle,
   CheckCircle2,
-  Download,
   ExternalLink,
   Eye,
+  FileStack,
   HelpCircle,
   Loader2,
   MapPin,
@@ -114,14 +114,24 @@ export default function MonitoringPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">
-          Monitoring Lapangan &amp; Geolokasi
-        </h1>
-        <p className="text-sm text-slate-500 mt-0.5">
-          Pantau bukti koordinat foto LHP anggota tim pada peta secara
-          real-time.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">
+            Monitoring Lapangan &amp; Geolokasi
+          </h1>
+          <p className="text-sm text-slate-500 mt-0.5">
+            Pantau bukti koordinat foto LHP anggota tim pada peta secara
+            real-time.
+          </p>
+        </div>
+
+        <Link
+          href="/rekap?tab=tim"
+          className="inline-flex items-center gap-2 self-start sm:self-center px-4 py-2.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs sm:text-sm font-bold shadow-xs transition"
+        >
+          <FileStack className="w-4 h-4" />
+          Rekap &amp; Ekspor Gabungan Tim
+        </Link>
       </div>
 
       {error && (

@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   CalendarDays,
   FilePlus2,
+  FileStack,
   Images,
   LayoutDashboard,
   LogOut,
@@ -37,6 +38,7 @@ export function AppShell({
     { href: "/dashboard", label: "Beranda", icon: LayoutDashboard },
     { href: "/photos", label: "Bank Foto", icon: Images },
     { href: "/lhp/new", label: "Buat LHP", icon: FilePlus2 },
+    { href: "/rekap", label: "Rekap LHP", icon: FileStack },
     { href: "/calendar", label: "Kalender", icon: CalendarDays },
     ...(user.canMonitor
       ? [{ href: "/monitoring", label: "Monitoring", icon: MapPin }]
@@ -50,15 +52,13 @@ export function AppShell({
     { href: "/profile", label: "Profil", icon: UserCircle2 },
   ];
 
-  // 5 tab utama paling sering dipakai di HP (Profil & Admin juga bisa diakses dari top bar HP)
+  // 5 tab utama di HP (Pilihan 1: Beranda · Bank Foto · Buat LHP · Rekap · Kalender)
   const mobileBottomItems = [
-    navItems[0], // Beranda
-    navItems[1], // Bank Foto
-    navItems[2], // Buat LHP
-    navItems[3], // Kalender
-    user.canMonitor
-      ? navItems[4] // Monitoring
-      : navItems[navItems.length - 1], // Profil
+    { href: "/dashboard", label: "Beranda", icon: LayoutDashboard },
+    { href: "/photos", label: "Bank Foto", icon: Images },
+    { href: "/lhp/new", label: "Buat LHP", icon: FilePlus2 },
+    { href: "/rekap", label: "Rekap", icon: FileStack },
+    { href: "/calendar", label: "Kalender", icon: CalendarDays },
   ];
 
   async function handleLogout() {
