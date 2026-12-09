@@ -27,7 +27,7 @@ export function AppShell({
   user: CurrentUser;
   children: React.ReactNode;
 }) {
-  const pathname = usePathname();
+  const pathname = usePathname() || "";
   const router = useRouter();
   const pwa = usePwa();
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);

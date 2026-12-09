@@ -79,7 +79,7 @@ function BankFotoContent() {
   }, []);
 
   useEffect(() => {
-    if (searchParams.get("capture") === "1") {
+    if (searchParams?.get("capture") === "1") {
       setCameraOpen(true);
     }
   }, [searchParams]);
