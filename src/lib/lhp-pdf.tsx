@@ -1,4 +1,13 @@
 import React from "react";
+import { registerStdFonts } from "pdfkit";
+import HelveticaFont from "pdfkit/standard-fonts/Helvetica";
+import HelveticaBoldFont from "pdfkit/standard-fonts/HelveticaBold";
+import HelveticaObliqueFont from "pdfkit/standard-fonts/HelveticaOblique";
+import HelveticaBoldObliqueFont from "pdfkit/standard-fonts/HelveticaBoldOblique";
+import TimesRomanFont from "pdfkit/standard-fonts/TimesRoman";
+import TimesBoldFont from "pdfkit/standard-fonts/TimesBold";
+import TimesItalicFont from "pdfkit/standard-fonts/TimesItalic";
+import TimesBoldItalicFont from "pdfkit/standard-fonts/TimesBoldItalic";
 import {
   Document,
   Image,
@@ -8,6 +17,18 @@ import {
   View,
   renderToBuffer,
 } from "@react-pdf/renderer";
+
+// Daftarkan font standar pdfkit secara eksplisit agar tidak gagal di serverless Vercel
+registerStdFonts(
+  HelveticaFont,
+  HelveticaBoldFont,
+  HelveticaObliqueFont,
+  HelveticaBoldObliqueFont,
+  TimesRomanFont,
+  TimesBoldFont,
+  TimesItalicFont,
+  TimesBoldItalicFont
+);
 import { fetchImageForDocument } from "@/lib/image-fetch";
 import { formatIndonesianDate } from "@/lib/utils";
 import type { LhpDocumentData } from "@/lib/lhp-docx";

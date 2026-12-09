@@ -25,10 +25,13 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
-  serverExternalPackages: ["postgres", "@react-pdf/renderer"],
+  serverExternalPackages: ["postgres", "@react-pdf/renderer", "pdfkit"],
   outputFileTracingIncludes: {
-    "/api/lhps/[id]/docx": ["./public/assets/**/*"],
-    "/api/lhps/[id]/pdf": ["./public/assets/**/*"],
+    "/api/lhps/**": [
+      "./public/assets/**/*",
+      "./node_modules/pdfkit/js/standard-fonts/**/*",
+      "./node_modules/pdfkit/js/data/**/*",
+    ],
   },
   async headers() {
     return [
