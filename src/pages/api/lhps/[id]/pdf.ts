@@ -1,32 +1,45 @@
-import { NextResponse } from "next/server";
+import type { NextApiRequest, NextApiResponse } from "next";
 import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { formTemplates, lhpPhotos, lhps, teams, users } from "@/db/schema";
-import { getCurrentUser } from "@/lib/auth";
+import { SESSION_COOKIE_NAME } from "@/lib/session";
+import { getUserFromSessionToken } from "@/lib/auth-user";
 import { isValidUuid } from "@/lib/security";
 import { generateLhpPdfBuffer } from "@/lib/lhp-pdf";
 import { getOfficeHeadSettings } from "@/lib/settings";
 import type { Spkrt2027FormData } from "@/lib/spkrt-form";
 import type { CustomFormSchema, CustomFormValues } from "@/lib/custom-form";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
-
-export async function GET(
-  req: Request,
-  context: { params: Promise<{ id: string }> }
+/**
+ * Pages Router API Route (bukan App Router `react-server`):
+ * Menjamin @react-pdf/renderer berjalan di runtime React standar tanpa bentrok
+ * dengan React Server Components (RSC) pada Next.js 15 di Vercel.
+ */
+export default async function handler(
+  req: NextApiRequest,
+  res: NextApiResponse
 ) {
-  const currentUser = await getCurrentUser();
-  if (!currentUser) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (req.method !== "GET") {
+    res.setHeader("Allow", "GET");
+    return res.status(405).json({ error: "Method Not Allowed" });
   }
 
-  const { id } = await context.params;
-  if (!isValidUuid(id)) {
-    return NextResponse.json({ error: "ID LHP tidak valid" }, { status: 400 });
+  const token = req.cookies[SESSION_COOKIE_NAME];
+  const currentUser = await getUserFromSessionToken(token);
+  if (!currentUser) {
+    return res.status(401).json({ error: "Unauthorized" });
   }
-  const { searchParams } = new URL(req.url);
-  const mode = searchParams.get("mode") === "full" ? "full" : "lhp";
+
+  const rawId = Array.isArray(req.query.id) ? req.query.id[0] : req.query.id;
+  if (!isValidUuid(rawId)) {
+    return res.status(400).json({ error: "ID LHP tidak valid" });
+  }
+  const id = rawId;
+
+  const rawMode = Array.isArray(req.query.mode)
+    ? req.query.mode[0]
+    : req.query.mode;
+  const mode = rawMode === "full" ? "full" : "lhp";
 
   const [row] = await db
     .select({
@@ -55,7 +68,7 @@ export async function GET(
     .limit(1);
 
   if (!row) {
-    return NextResponse.json({ error: "LHP tidak ditemukan" }, { status: 404 });
+    return res.status(404).json({ error: "LHP tidak ditemukan" });
   }
 
   const canAccess =
@@ -65,22 +78,22 @@ export async function GET(
     currentUser.ledTeamIds.includes(row.teamId);
 
   if (!canAccess) {
-    return NextResponse.json({ error: "Akses ditolak" }, { status: 403 });
+    return res.status(403).json({ error: "Akses ditolak" });
   }
 
-  const [photos, officeHead] = await Promise.all([
-    db
-      .select({
-        imageUrl: lhpPhotos.imageUrl,
-        caption: lhpPhotos.caption,
-      })
-      .from(lhpPhotos)
-      .where(eq(lhpPhotos.lhpId, id))
-      .orderBy(asc(lhpPhotos.sortOrder), asc(lhpPhotos.createdAt)),
-    getOfficeHeadSettings(),
-  ]);
-
   try {
+    const [photos, officeHead] = await Promise.all([
+      db
+        .select({
+          imageUrl: lhpPhotos.imageUrl,
+          caption: lhpPhotos.caption,
+        })
+        .from(lhpPhotos)
+        .where(eq(lhpPhotos.lhpId, id))
+        .orderBy(asc(lhpPhotos.sortOrder), asc(lhpPhotos.createdAt)),
+      getOfficeHeadSettings(),
+    ]);
+
     const buffer = await generateLhpPdfBuffer({
       id: row.id,
       destination: row.destination,
@@ -92,8 +105,8 @@ export async function GET(
       teamName: row.teamName,
       teamFormType: row.teamFormType,
       teamFormSchema:
-        ((row.linkedFormSchema ?? row.legacyFormSchema) as CustomFormSchema | null) ||
-        null,
+        ((row.linkedFormSchema ??
+          row.legacyFormSchema) as CustomFormSchema | null) || null,
       formData:
         (row.formData as Spkrt2027FormData | CustomFormValues | null) || null,
       officeHead,
@@ -105,18 +118,14 @@ export async function GET(
     const prefix = mode === "full" ? "FORM_DAN_LHP" : "LHP";
     const safeName = `${prefix}_${row.teamCode}_${row.taskDate}_${row.userName.replace(/[^a-zA-Z0-9]+/g, "_")}.pdf`;
 
-    return new NextResponse(new Uint8Array(buffer), {
-      status: 200,
-      headers: {
-        "Content-Type": "application/pdf",
-        "Content-Disposition": `attachment; filename="${safeName}"`,
-      },
-    });
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${safeName}"`);
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(200).send(buffer);
   } catch (err) {
     console.error("Generate PDF error:", err);
-    return NextResponse.json(
-      { error: "Gagal menghasilkan dokumen PDF. Silakan coba lagi." },
-      { status: 500 }
-    );
+    return res.status(500).json({
+      error: "Gagal menghasilkan dokumen PDF. Silakan coba lagi.",
+    });
   }
 }
