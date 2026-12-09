@@ -9,6 +9,9 @@ import { getOfficeHeadSettings } from "@/lib/settings";
 import type { Spkrt2027FormData } from "@/lib/spkrt-form";
 import type { CustomFormSchema, CustomFormValues } from "@/lib/custom-form";
 
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
 export async function GET(
   req: Request,
   context: { params: Promise<{ id: string }> }
@@ -77,35 +80,43 @@ export async function GET(
     getOfficeHeadSettings(),
   ]);
 
-  const buffer = await generateLhpPdfBuffer({
-    id: row.id,
-    destination: row.destination,
-    taskDate: row.taskDate,
-    perihal: row.perihal,
-    reportContent: row.reportContent,
-    userName: row.userName,
-    userNip: row.userNip,
-    teamName: row.teamName,
-    teamFormType: row.teamFormType,
-    teamFormSchema:
-      ((row.linkedFormSchema ?? row.legacyFormSchema) as CustomFormSchema | null) ||
-      null,
-    formData:
-      (row.formData as Spkrt2027FormData | CustomFormValues | null) || null,
-    officeHead,
-    mode,
-    signatureUrl: row.signatureUrl,
-    photos,
-  });
+  try {
+    const buffer = await generateLhpPdfBuffer({
+      id: row.id,
+      destination: row.destination,
+      taskDate: row.taskDate,
+      perihal: row.perihal,
+      reportContent: row.reportContent,
+      userName: row.userName,
+      userNip: row.userNip,
+      teamName: row.teamName,
+      teamFormType: row.teamFormType,
+      teamFormSchema:
+        ((row.linkedFormSchema ?? row.legacyFormSchema) as CustomFormSchema | null) ||
+        null,
+      formData:
+        (row.formData as Spkrt2027FormData | CustomFormValues | null) || null,
+      officeHead,
+      mode,
+      signatureUrl: row.signatureUrl,
+      photos,
+    });
 
-  const prefix = mode === "full" ? "FORM_DAN_LHP" : "LHP";
-  const safeName = `${prefix}_${row.teamCode}_${row.taskDate}_${row.userName.replace(/[^a-zA-Z0-9]+/g, "_")}.pdf`;
+    const prefix = mode === "full" ? "FORM_DAN_LHP" : "LHP";
+    const safeName = `${prefix}_${row.teamCode}_${row.taskDate}_${row.userName.replace(/[^a-zA-Z0-9]+/g, "_")}.pdf`;
 
-  return new NextResponse(new Uint8Array(buffer), {
-    status: 200,
-    headers: {
-      "Content-Type": "application/pdf",
-      "Content-Disposition": `attachment; filename="${safeName}"`,
-    },
-  });
+    return new NextResponse(new Uint8Array(buffer), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `attachment; filename="${safeName}"`,
+      },
+    });
+  } catch (err) {
+    console.error("Generate PDF error:", err);
+    return NextResponse.json(
+      { error: "Gagal menghasilkan dokumen PDF. Silakan coba lagi." },
+      { status: 500 }
+    );
+  }
 }

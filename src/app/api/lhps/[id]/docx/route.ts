@@ -9,6 +9,9 @@ import { getOfficeHeadSettings } from "@/lib/settings";
 import type { Spkrt2027FormData } from "@/lib/spkrt-form";
 import type { CustomFormSchema, CustomFormValues } from "@/lib/custom-form";
 
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
 export async function GET(
   req: Request,
   context: { params: Promise<{ id: string }> }

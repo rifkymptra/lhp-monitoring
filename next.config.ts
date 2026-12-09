@@ -25,7 +25,7 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
-  serverExternalPackages: ["postgres"],
+  serverExternalPackages: ["postgres", "@react-pdf/renderer"],
   outputFileTracingIncludes: {
     "/api/lhps/[id]/docx": ["./public/assets/**/*"],
     "/api/lhps/[id]/pdf": ["./public/assets/**/*"],

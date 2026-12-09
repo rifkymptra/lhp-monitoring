@@ -133,14 +133,25 @@ export async function fetchImageForDocument(
       };
     }
 
-    const jpgDim = parseJpegDimensions(buffer);
-    return {
-      buffer,
-      type: "jpg",
-      dataUri: `data:image/jpeg;base64,${buffer.toString("base64")}`,
-      width: jpgDim?.width || 800,
-      height: jpgDim?.height || 600,
-    };
+    const isJpeg =
+      buffer.length >= 3 &&
+      buffer[0] === 0xff &&
+      buffer[1] === 0xd8 &&
+      buffer[2] === 0xff;
+    if (isJpeg) {
+      const jpgDim = parseJpegDimensions(buffer);
+      return {
+        buffer,
+        type: "jpg",
+        dataUri: `data:image/jpeg;base64,${buffer.toString("base64")}`,
+        width: jpgDim?.width || 800,
+        height: jpgDim?.height || 600,
+      };
+    }
+
+    // Jika bukan PNG atau JPEG asli (misalnya WebP), hindari crash di @react-pdf/renderer
+    console.warn("Format gambar bukan PNG/JPEG, dilewati untuk ekspor dokumen:", imageUrl);
+    return null;
   } catch (err) {
     console.warn("Gagal membaca gambar untuk dokumen:", imageUrl, err);
     return null;
