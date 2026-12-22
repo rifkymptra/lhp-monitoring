@@ -738,28 +738,47 @@ export function LhpEditor({
         }
         lhpId = data.lhp.id;
 
+        let failedPhotoCount = 0;
         for (const pending of pendingPhotos) {
-          await uploadPhotoToServer(lhpId!, pending, pending.caption);
+          try {
+            await uploadPhotoToServer(lhpId!, pending, pending.caption);
+          } catch {
+            failedPhotoCount++;
+          }
         }
 
         if (pendingBankPhotos.length > 0) {
-          await fetch(`/api/lhps/${lhpId!}/photos/from-bank`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              fieldPhotoIds: pendingBankPhotos.map((b) => b.id),
-            }),
-          });
+          try {
+            const bankRes = await fetch(`/api/lhps/${lhpId!}/photos/from-bank`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                fieldPhotoIds: pendingBankPhotos.map((b) => b.id),
+              }),
+            });
+            if (!bankRes.ok) {
+              failedPhotoCount += pendingBankPhotos.length;
+            }
+          } catch {
+            failedPhotoCount += pendingBankPhotos.length;
+          }
         }
 
-        toast.success(
-          targetStatus === "FINAL"
-            ? "LHP berhasil difinalisasi!"
-            : "Draft LHP berhasil disimpan!",
-          targetStatus === "FINAL"
-            ? "Dokumen Word & PDF sudah siap diunduh."
-            : "Anda dapat melanjutkan pengisian kapan saja."
-        );
+        if (failedPhotoCount > 0) {
+          toast.info(
+            "LHP tersimpan, namun sebagian foto belum terunggah",
+            `${failedPhotoCount} foto gagal terkirim. Silakan lampirkan ulang fotonya di halaman LHP ini.`
+          );
+        } else {
+          toast.success(
+            targetStatus === "FINAL"
+              ? "LHP berhasil difinalisasi!"
+              : "Draft LHP berhasil disimpan!",
+            targetStatus === "FINAL"
+              ? "Dokumen Word & PDF sudah siap diunduh."
+              : "Anda dapat melanjutkan pengisian kapan saja."
+          );
+        }
 
         router.push(
           `/lhp/${lhpId}?saved=${targetStatus === "FINAL" ? "final" : "draft"}`

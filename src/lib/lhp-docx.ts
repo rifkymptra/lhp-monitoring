@@ -1354,26 +1354,45 @@ export async function generateLhpDocxBuffer(
   return Buffer.from(await Packer.toBuffer(doc));
 }
 
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const runners = Array.from(
+    { length: Math.min(limit, Math.max(items.length, 1)) },
+    async () => {
+      while (cursor < items.length) {
+        const idx = cursor++;
+        results[idx] = await worker(items[idx], idx);
+      }
+    }
+  );
+  await Promise.all(runners);
+  return results;
+}
+
 /**
  * Menggabungkan banyak LHP (mode LHP Saja) ke dalam 1 file Word (.docx).
- * Setiap LHP otomatis berada di section/halaman A4 baru yang rapi dan utuh.
+ * Setiap LHP otomatis berada di section/halaman A4 baru yang rapi dan utuh,
+ * dengan pembatasan konkurensi unduh foto agar hemat RAM & koneksi Storage.
  */
 export async function generateBatchLhpDocxBuffer(
   items: LhpDocumentData[]
 ): Promise<Buffer> {
   const imageCache: ImageCache = new Map();
-  const sections = await Promise.all(
-    items.map(async (item) => {
-      const { lhpHeadingAndTable } = await buildSingleLhpDocxElements(
-        { ...item, mode: "lhp" },
-        imageCache
-      );
-      return {
-        properties: A4_SECTION_PROPS,
-        children: lhpHeadingAndTable,
-      };
-    })
-  );
+  const sections = await mapWithConcurrency(items, 5, async (item) => {
+    const { lhpHeadingAndTable } = await buildSingleLhpDocxElements(
+      { ...item, mode: "lhp" },
+      imageCache
+    );
+    return {
+      properties: A4_SECTION_PROPS,
+      children: lhpHeadingAndTable,
+    };
+  });
 
   const doc = new Document({ sections });
   return Buffer.from(await Packer.toBuffer(doc));

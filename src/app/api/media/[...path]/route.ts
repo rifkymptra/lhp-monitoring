@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { fieldPhotos, lhpPhotos, lhps, users } from "@/db/schema";
+import { fieldPhotos, lhpPhotos, lhps, teamMembers, users } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { isSafeStoragePath, validateImageMagicBytes } from "@/lib/security";
 import { readMediaFile } from "@/lib/storage";
@@ -37,19 +37,33 @@ export async function GET(
 
   if (!isGlobalViewer) {
     if (folder === "signatures") {
-      // Pemilik tanda tangan sendiri, atau Ketua Tim yang memantau anggota
-      if (!currentUser.canMonitor) {
-        const [owned] = await db
-          .select({ id: users.id })
-          .from(users)
+      // Hanya pemilik tanda tangan sendiri, ATAU Ketua Tim yang memimpin tim tempat pemilik tanda tangan bernaung
+      const [owner] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.signaturePath, storagePath))
+        .limit(1);
+
+      if (!owner) {
+        return NextResponse.json({ error: "Media tidak ditemukan" }, { status: 404 });
+      }
+
+      if (owner.id !== currentUser.id) {
+        if (currentUser.ledTeamIds.length === 0) {
+          return NextResponse.json({ error: "Akses ditolak" }, { status: 403 });
+        }
+        const [sharedTeam] = await db
+          .select({ id: teamMembers.id })
+          .from(teamMembers)
           .where(
             and(
-              eq(users.id, currentUser.id),
-              eq(users.signaturePath, storagePath)
+              eq(teamMembers.userId, owner.id),
+              inArray(teamMembers.teamId, currentUser.ledTeamIds)
             )
           )
           .limit(1);
-        if (!owned) {
+
+        if (!sharedTeam) {
           return NextResponse.json({ error: "Akses ditolak" }, { status: 403 });
         }
       }

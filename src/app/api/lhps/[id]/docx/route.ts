@@ -68,50 +68,59 @@ export async function GET(
     return NextResponse.json({ error: "Akses ditolak" }, { status: 403 });
   }
 
-  const [photos, officeHead] = await Promise.all([
-    db
-      .select({
-        imageUrl: lhpPhotos.imageUrl,
-        caption: lhpPhotos.caption,
-        locationLabel: lhpPhotos.locationLabel,
-        capturedAt: lhpPhotos.capturedAt,
-      })
-      .from(lhpPhotos)
-      .where(eq(lhpPhotos.lhpId, id))
-      .orderBy(asc(lhpPhotos.sortOrder), asc(lhpPhotos.createdAt)),
-    getOfficeHeadSettings(),
-  ]);
+  try {
+    const [photos, officeHead] = await Promise.all([
+      db
+        .select({
+          imageUrl: lhpPhotos.imageUrl,
+          caption: lhpPhotos.caption,
+          locationLabel: lhpPhotos.locationLabel,
+          capturedAt: lhpPhotos.capturedAt,
+        })
+        .from(lhpPhotos)
+        .where(eq(lhpPhotos.lhpId, id))
+        .orderBy(asc(lhpPhotos.sortOrder), asc(lhpPhotos.createdAt)),
+      getOfficeHeadSettings(),
+    ]);
 
-  const buffer = await generateLhpDocxBuffer({
-    id: row.id,
-    destination: row.destination,
-    taskDate: row.taskDate,
-    perihal: row.perihal,
-    reportContent: row.reportContent,
-    userName: row.userName,
-    userNip: row.userNip,
-    teamName: row.teamName,
-    teamFormType: row.teamFormType,
-    teamFormSchema:
-      ((row.linkedFormSchema ?? row.legacyFormSchema) as CustomFormSchema | null) ||
-      null,
-    formData:
-      (row.formData as Spkrt2027FormData | CustomFormValues | null) || null,
-    officeHead,
-    mode,
-    signatureUrl: row.signatureUrl,
-    photos,
-  });
+    const buffer = await generateLhpDocxBuffer({
+      id: row.id,
+      destination: row.destination,
+      taskDate: row.taskDate,
+      perihal: row.perihal,
+      reportContent: row.reportContent,
+      userName: row.userName,
+      userNip: row.userNip,
+      teamName: row.teamName,
+      teamFormType: row.teamFormType,
+      teamFormSchema:
+        ((row.linkedFormSchema ??
+          row.legacyFormSchema) as CustomFormSchema | null) || null,
+      formData:
+        (row.formData as Spkrt2027FormData | CustomFormValues | null) || null,
+      officeHead,
+      mode,
+      signatureUrl: row.signatureUrl,
+      photos,
+    });
 
-  const prefix = mode === "full" ? "FORM_DAN_LHP" : "LHP";
-  const safeName = `${prefix}_${row.teamCode}_${row.taskDate}_${row.userName.replace(/[^a-zA-Z0-9]+/g, "_")}.docx`;
+    const prefix = mode === "full" ? "FORM_DAN_LHP" : "LHP";
+    const safeName = `${prefix}_${row.teamCode}_${row.taskDate}_${row.userName.replace(/[^a-zA-Z0-9]+/g, "_")}.docx`;
 
-  return new NextResponse(new Uint8Array(buffer), {
-    status: 200,
-    headers: {
-      "Content-Type":
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      "Content-Disposition": `attachment; filename="${safeName}"`,
-    },
-  });
+    return new NextResponse(new Uint8Array(buffer), {
+      status: 200,
+      headers: {
+        "Content-Type":
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "Content-Disposition": `attachment; filename="${safeName}"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch (err) {
+    console.error("Generate DOCX error:", err);
+    return NextResponse.json(
+      { error: "Gagal menghasilkan dokumen Word. Silakan coba lagi." },
+      { status: 500 }
+    );
+  }
 }

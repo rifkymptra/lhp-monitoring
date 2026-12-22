@@ -18,8 +18,8 @@ export function isSafeStoragePath(
 export type VerifiedImageInfo =
   | {
       ok: true;
-      contentType: "image/jpeg" | "image/png" | "image/webp";
-      ext: "jpg" | "png" | "webp";
+      contentType: "image/jpeg" | "image/png";
+      ext: "jpg" | "png";
     }
   | {
       ok: false;
@@ -29,7 +29,8 @@ export type VerifiedImageInfo =
 /**
  * Validasi file gambar berdasarkan magic bytes (header biner asli),
  * bukan hanya bergantung pada MIME type kiriman browser.
- * Mencegah upload SVG (XSS) atau file berbahaya berkedok gambar.
+ * Hanya mengizinkan JPEG & PNG asli agar aman (anti SVG/XSS) dan 100% kompatibel
+ * saat disematkan ke dokumen ekspor PDF (@react-pdf/renderer) maupun Word (.docx).
  */
 export function validateImageMagicBytes(buffer: Buffer): VerifiedImageInfo {
   if (!buffer || buffer.length < 12) {
@@ -55,23 +56,10 @@ export function validateImageMagicBytes(buffer: Buffer): VerifiedImageInfo {
     return { ok: true, contentType: "image/png", ext: "png" };
   }
 
-  // WebP: RIFF....WEBP
-  if (
-    buffer[0] === 0x52 &&
-    buffer[1] === 0x49 &&
-    buffer[2] === 0x46 &&
-    buffer[3] === 0x46 &&
-    buffer[8] === 0x57 &&
-    buffer[9] === 0x45 &&
-    buffer[10] === 0x42 &&
-    buffer[11] === 0x50
-  ) {
-    return { ok: true, contentType: "image/webp", ext: "webp" };
-  }
-
   return {
     ok: false,
-    error: "Format gambar tidak didukung. Hanya file asli JPG, PNG, atau WebP yang diperbolehkan.",
+    error:
+      "Format gambar harus JPG atau PNG asli (WebP/SVG tidak didukung langsung untuk ekspor PDF/Word).",
   };
 }
 

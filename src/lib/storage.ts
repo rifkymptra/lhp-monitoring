@@ -28,17 +28,24 @@ function getStorageProvider(): "supabase" | "local" {
   return provider === "supabase" ? "supabase" : "local";
 }
 
+const globalForStorage = globalThis as unknown as {
+  supabaseAdmin?: ReturnType<typeof createClient>;
+};
+
 function getSupabaseAdmin() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !serviceKey) {
-    throw new Error(
-      "NEXT_PUBLIC_SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY wajib diisi saat STORAGE_PROVIDER=supabase"
-    );
+  if (!globalForStorage.supabaseAdmin) {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!url || !serviceKey) {
+      throw new Error(
+        "NEXT_PUBLIC_SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY wajib diisi saat STORAGE_PROVIDER=supabase"
+      );
+    }
+    globalForStorage.supabaseAdmin = createClient(url, serviceKey, {
+      auth: { persistSession: false },
+    });
   }
-  return createClient(url, serviceKey, {
-    auth: { persistSession: false },
-  });
+  return globalForStorage.supabaseAdmin;
 }
 
 function resolveInsideRoot(root: string, relativePath: string): string | null {
@@ -52,10 +59,10 @@ function resolveInsideRoot(root: string, relativePath: string): string | null {
 export async function uploadMediaFile(
   buffer: Buffer,
   folder: "lhp-photos" | "signatures",
-  contentType: "image/jpeg" | "image/png" | "image/webp",
-  ext: "jpg" | "png" | "webp"
+  contentType: "image/jpeg" | "image/png",
+  ext: "jpg" | "png"
 ): Promise<UploadResult> {
-  const safeExt = ext === "png" ? "png" : ext === "webp" ? "webp" : "jpg";
+  const safeExt = ext === "png" ? "png" : "jpg";
   const fileName = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}.${safeExt}`;
   const storagePath = `${folder}/${fileName}`;
 

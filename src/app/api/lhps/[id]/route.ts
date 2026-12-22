@@ -244,58 +244,68 @@ export async function DELETE(
   if (!isValidUuid(id)) {
     return NextResponse.json({ error: "ID LHP tidak valid" }, { status: 400 });
   }
-  const [existing] = await db
-    .select()
-    .from(lhps)
-    .where(eq(lhps.id, id))
-    .limit(1);
+  try {
+    const [existing] = await db
+      .select()
+      .from(lhps)
+      .where(eq(lhps.id, id))
+      .limit(1);
 
-  if (!existing) {
-    return NextResponse.json({ error: "LHP tidak ditemukan" }, { status: 404 });
-  }
-  if (existing.userId !== currentUser.id && currentUser.role !== "ADMIN") {
-    return NextResponse.json({ error: "Akses ditolak" }, { status: 403 });
-  }
-
-  const photos = await db
-    .select({ storagePath: lhpPhotos.storagePath })
-    .from(lhpPhotos)
-    .where(eq(lhpPhotos.lhpId, id));
-
-  await db.delete(lhps).where(eq(lhps.id, id));
-
-  await recordAuditLog({
-    actorId: currentUser.id,
-    actorUsername: currentUser.username,
-    action: "LHP_DELETE",
-    targetType: "lhp",
-    targetId: id,
-    details: {
-      ownerUserId: existing.userId,
-      teamId: existing.teamId,
-      taskDate: existing.taskDate,
-      destination: existing.destination,
-    },
-    req,
-  });
-
-  for (const p of photos) {
-    const [stillInBank, stillInLhp] = await Promise.all([
-      db
-        .select({ id: fieldPhotos.id })
-        .from(fieldPhotos)
-        .where(eq(fieldPhotos.storagePath, p.storagePath))
-        .limit(1),
-      db
-        .select({ id: lhpPhotos.id })
-        .from(lhpPhotos)
-        .where(eq(lhpPhotos.storagePath, p.storagePath))
-        .limit(1),
-    ]);
-    if (stillInBank.length === 0 && stillInLhp.length === 0) {
-      await deleteMediaFile(p.storagePath);
+    if (!existing) {
+      return NextResponse.json({ error: "LHP tidak ditemukan" }, { status: 404 });
     }
-  }
+    if (existing.userId !== currentUser.id && currentUser.role !== "ADMIN") {
+      return NextResponse.json({ error: "Akses ditolak" }, { status: 403 });
+    }
 
-  return NextResponse.json({ ok: true });
+    const photos = await db
+      .select({ storagePath: lhpPhotos.storagePath })
+      .from(lhpPhotos)
+      .where(eq(lhpPhotos.lhpId, id));
+
+    await db.delete(lhps).where(eq(lhps.id, id));
+
+    await recordAuditLog({
+      actorId: currentUser.id,
+      actorUsername: currentUser.username,
+      action: "LHP_DELETE",
+      targetType: "lhp",
+      targetId: id,
+      details: {
+        ownerUserId: existing.userId,
+        teamId: existing.teamId,
+        taskDate: existing.taskDate,
+        destination: existing.destination,
+      },
+      req,
+    });
+
+    await Promise.all(
+      photos.map(async (p) => {
+        const [stillInBank, stillInLhp] = await Promise.all([
+          db
+            .select({ id: fieldPhotos.id })
+            .from(fieldPhotos)
+            .where(eq(fieldPhotos.storagePath, p.storagePath))
+            .limit(1),
+          db
+            .select({ id: lhpPhotos.id })
+            .from(lhpPhotos)
+            .where(eq(lhpPhotos.storagePath, p.storagePath))
+            .limit(1),
+        ]);
+        if (stillInBank.length === 0 && stillInLhp.length === 0) {
+          await deleteMediaFile(p.storagePath);
+        }
+      })
+    );
+
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    console.error("Delete LHP error:", err);
+    return NextResponse.json(
+      { error: "Gagal menghapus LHP" },
+      { status: 500 }
+    );
+  }
 }

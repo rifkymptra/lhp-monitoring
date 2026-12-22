@@ -128,32 +128,43 @@ export async function DELETE(
     return NextResponse.json({ error: "ID template tidak valid" }, { status: 400 });
   }
 
-  // Kembalikan tim yang memakai template ini ke mode STANDARD sebelum menghapus template
-  await db
-    .update(teams)
-    .set({
-      formType: "STANDARD",
-      formTemplateId: null,
-      updatedAt: new Date(),
-    })
-    .where(eq(teams.formTemplateId, id));
+  try {
+    const deleted = await db.transaction(async (tx) => {
+      // Kembalikan tim yang memakai template ini ke mode STANDARD sebelum menghapus template
+      await tx
+        .update(teams)
+        .set({
+          formType: "STANDARD",
+          formTemplateId: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(teams.formTemplateId, id));
 
-  const [deleted] = await db
-    .delete(formTemplates)
-    .where(eq(formTemplates.id, id))
-    .returning({ id: formTemplates.id, name: formTemplates.name });
-
-  if (deleted) {
-    await recordAuditLog({
-      actorId: currentUser.id,
-      actorUsername: currentUser.username,
-      action: "TEMPLATE_DELETE",
-      targetType: "form_template",
-      targetId: deleted.id,
-      details: { name: deleted.name },
-      req,
+      const [removed] = await tx
+        .delete(formTemplates)
+        .where(eq(formTemplates.id, id))
+        .returning({ id: formTemplates.id, name: formTemplates.name });
+      return removed;
     });
-  }
 
-  return NextResponse.json({ ok: true });
+    if (deleted) {
+      await recordAuditLog({
+        actorId: currentUser.id,
+        actorUsername: currentUser.username,
+        action: "TEMPLATE_DELETE",
+        targetType: "form_template",
+        targetId: deleted.id,
+        details: { name: deleted.name },
+        req,
+      });
+    }
+
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    console.error("Delete form template error:", err);
+    return NextResponse.json(
+      { error: "Gagal menghapus template form" },
+      { status: 500 }
+    );
+  }
 }

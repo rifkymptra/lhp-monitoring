@@ -83,13 +83,26 @@ export async function GET(req: Request) {
     .innerJoin(users, eq(lhps.userId, users.id))
     .innerJoin(teams, eq(lhps.teamId, teams.id))
     .where(and(...conditions))
-    .orderBy(desc(lhps.taskDate), desc(lhps.updatedAt));
+    .orderBy(desc(lhps.taskDate), desc(lhps.updatedAt))
+    .limit(300);
 
   const lhpIds = rows.map((r) => r.id);
   const photos =
     lhpIds.length > 0
       ? await db
-          .select()
+          .select({
+            id: lhpPhotos.id,
+            lhpId: lhpPhotos.lhpId,
+            imageUrl: lhpPhotos.imageUrl,
+            source: lhpPhotos.source,
+            gpsStatus: lhpPhotos.gpsStatus,
+            latitude: lhpPhotos.latitude,
+            longitude: lhpPhotos.longitude,
+            accuracyMeters: lhpPhotos.accuracyMeters,
+            locationLabel: lhpPhotos.locationLabel,
+            capturedAt: lhpPhotos.capturedAt,
+            exifDevice: lhpPhotos.exifDevice,
+          })
           .from(lhpPhotos)
           .where(inArray(lhpPhotos.lhpId, lhpIds))
       : [];

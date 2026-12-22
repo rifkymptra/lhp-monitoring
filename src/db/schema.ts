@@ -83,26 +83,30 @@ export const formTemplates = pgTable("form_templates", {
     .notNull(),
 });
 
-export const teams = pgTable("teams", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  code: varchar("code", { length: 40 }).notNull().unique(),
-  name: varchar("name", { length: 150 }).notNull(),
-  defaultPerihal: text("default_perihal").notNull(),
-  description: text("description"),
-  color: varchar("color", { length: 20 }).default("#2563eb").notNull(),
-  formType: varchar("form_type", { length: 40 }).default("STANDARD").notNull(),
-  formTemplateId: uuid("form_template_id").references(() => formTemplates.id, {
-    onDelete: "set null",
-  }),
-  formSchema: jsonb("form_schema"),
-  isActive: boolean("is_active").default(true).notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .defaultNow()
-    .notNull(),
-  updatedAt: timestamp("updated_at", { withTimezone: true })
-    .defaultNow()
-    .notNull(),
-});
+export const teams = pgTable(
+  "teams",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    code: varchar("code", { length: 40 }).notNull().unique(),
+    name: varchar("name", { length: 150 }).notNull(),
+    defaultPerihal: text("default_perihal").notNull(),
+    description: text("description"),
+    color: varchar("color", { length: 20 }).default("#2563eb").notNull(),
+    formType: varchar("form_type", { length: 40 }).default("STANDARD").notNull(),
+    formTemplateId: uuid("form_template_id").references(() => formTemplates.id, {
+      onDelete: "set null",
+    }),
+    formSchema: jsonb("form_schema"),
+    isActive: boolean("is_active").default(true).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [index("teams_form_template_idx").on(table.formTemplateId)]
+);
 
 export const teamMembers = pgTable(
   "team_members",
@@ -121,6 +125,7 @@ export const teamMembers = pgTable(
   },
   (table) => [
     uniqueIndex("team_members_team_user_idx").on(table.teamId, table.userId),
+    index("team_members_user_idx").on(table.userId),
   ]
 );
 
@@ -177,7 +182,10 @@ export const lhpPhotos = pgTable(
       .defaultNow()
       .notNull(),
   },
-  (table) => [index("lhp_photos_lhp_idx").on(table.lhpId)]
+  (table) => [
+    index("lhp_photos_lhp_idx").on(table.lhpId),
+    index("lhp_photos_storage_path_idx").on(table.storagePath),
+  ]
 );
 
 export const fieldPhotos = pgTable(
@@ -207,6 +215,7 @@ export const fieldPhotos = pgTable(
   },
   (table) => [
     index("field_photos_user_captured_idx").on(table.userId, table.capturedAt),
+    index("field_photos_storage_path_idx").on(table.storagePath),
   ]
 );
 
@@ -286,6 +295,18 @@ export const auditLogs = pgTable(
     index("audit_logs_actor_idx").on(table.actorId),
   ]
 );
+
+export const loginAttempts = pgTable("login_attempts", {
+  key: varchar("key", { length: 160 }).primaryKey(),
+  attempts: integer("attempts").default(0).notNull(),
+  windowStart: timestamp("window_start", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  lockedUntil: timestamp("locked_until", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
 
 // Relations
 export const usersRelations = relations(users, ({ many }) => ({

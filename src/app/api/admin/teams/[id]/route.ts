@@ -65,20 +65,22 @@ export async function PATCH(
     if (parsed.data.isActive !== undefined)
       updateData.isActive = parsed.data.isActive;
 
-    await db.update(teams).set(updateData).where(eq(teams.id, id));
+    await db.transaction(async (tx) => {
+      await tx.update(teams).set(updateData).where(eq(teams.id, id));
 
-    if (parsed.data.members !== undefined) {
-      await db.delete(teamMembers).where(eq(teamMembers.teamId, id));
-      if (parsed.data.members.length > 0) {
-        await db.insert(teamMembers).values(
-          parsed.data.members.map((m) => ({
-            teamId: id,
-            userId: m.userId,
-            teamRole: m.teamRole,
-          }))
-        );
+      if (parsed.data.members !== undefined) {
+        await tx.delete(teamMembers).where(eq(teamMembers.teamId, id));
+        if (parsed.data.members.length > 0) {
+          await tx.insert(teamMembers).values(
+            parsed.data.members.map((m) => ({
+              teamId: id,
+              userId: m.userId,
+              teamRole: m.teamRole,
+            }))
+          );
+        }
       }
-    }
+    });
 
     await recordAuditLog({
       actorId: currentUser.id,

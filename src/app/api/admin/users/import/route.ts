@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import ExcelJS from "exceljs";
-import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { teamMembers, teams, users } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { recordAuditLog } from "@/lib/audit";
+
+export const maxDuration = 60;
 
 interface RawImportRow {
   rowNum: number;
@@ -22,6 +23,7 @@ interface RawImportRow {
 
 const MAX_EXCEL_BYTES = 5 * 1024 * 1024; // 5 MB
 const MAX_IMPORT_ROWS = 500;
+const BCRYPT_BATCH_SIZE = 10;
 
 function cellValueToString(val: ExcelJS.CellValue): string {
   if (val === null || val === undefined) return "";
@@ -51,8 +53,8 @@ function cellValueToString(val: ExcelJS.CellValue): string {
 
 /**
  * Import Massal Pegawai khusus dari file Excel (.xlsx)
- * Kolom yang didukung:
- * username, password, nama, nip, jabatan, role (ADMIN|PIMPINAN|PEGAWAI), tim (kode tim dipisah ; atau , misal "SPKRT:LEADER;SE2026")
+ * - Preload seluruh username & tim dalam 1 gelombang paralel (bebas N+1 query)
+ * - Hash password secara paralel per batch & bulk-insert agar cepat dan bebas timeout 504
  */
 export async function POST(req: Request) {
   const currentUser = await getCurrentUser();
@@ -73,7 +75,10 @@ export async function POST(req: Request) {
     const fileName = file.name.toLowerCase();
     if (!fileName.endsWith(".xlsx")) {
       return NextResponse.json(
-        { error: "Format file harus Excel (.xlsx). Silakan unduh template Excel yang tersedia." },
+        {
+          error:
+            "Format file harus Excel (.xlsx). Silakan unduh template Excel yang tersedia.",
+        },
         { status: 400 }
       );
     }
@@ -114,7 +119,6 @@ export async function POST(req: Request) {
       );
     }
 
-    // Baca baris header (baris 1)
     const headerRow = worksheet.getRow(1);
     const colKeyByIndex = new Map<number, string>();
     headerRow.eachCell({ includeEmpty: false }, (cell, colNumber) => {
@@ -131,7 +135,7 @@ export async function POST(req: Request) {
 
     const rows: RawImportRow[] = [];
     worksheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
-      if (rowNumber === 1) return; // lewati header
+      if (rowNumber === 1) return;
       const record: Record<string, string> = {};
       let hasAnyValue = false;
       for (const [colIdx, key] of colKeyByIndex.entries()) {
@@ -163,10 +167,17 @@ export async function POST(req: Request) {
       );
     }
 
-    // Load semua tim untuk pemetaan kode tim
-    const allTeams = await db.select().from(teams);
+    // Preload seluruh tim & username eksisting dalam 1 batch paralel (bebas N+1)
+    const [allTeams, existingUserRows] = await Promise.all([
+      db.select({ id: teams.id, code: teams.code }).from(teams),
+      db.select({ username: users.username }).from(users),
+    ]);
+
     const teamByCode = new Map(
       allTeams.map((t) => [t.code.toUpperCase(), t.id])
+    );
+    const knownUsernames = new Set(
+      existingUserRows.map((u) => u.username.toLowerCase())
     );
 
     const results = {
@@ -176,13 +187,25 @@ export async function POST(req: Request) {
       errors: [] as Array<{ row: number; username: string; message: string }>,
     };
 
+    interface ValidPreparedRow {
+      username: string;
+      password: string;
+      name: string;
+      nip: string | null;
+      jabatan: string | null;
+      role: "ADMIN" | "PIMPINAN" | "PEGAWAI";
+      teamAssignments: Array<{ teamId: string; teamRole: "LEADER" | "MEMBER" }>;
+    }
+
+    const prepared: ValidPreparedRow[] = [];
+
     for (const r of rows) {
       const rowNum = r.rowNum;
       const username = (r.username || "").trim().toLowerCase();
       const name = (r.nama || r.name || "").trim();
-      const password = (r.password || "").trim() || "Sipandu2026!";
-      const nip = (r.nip || "").trim() || null;
-      const jabatan = (r.jabatan || "").trim() || null;
+      const password = (r.password || "").trim();
+      const nip = (r.nip || "").trim().slice(0, 40) || null;
+      const jabatan = (r.jabatan || "").trim().slice(0, 120) || null;
       const rawRole = (r.role || "PEGAWAI").trim().toUpperCase();
       const role: "ADMIN" | "PIMPINAN" | "PEGAWAI" =
         rawRole === "ADMIN" || rawRole === "PIMPINAN" ? rawRole : "PEGAWAI";
@@ -206,80 +229,117 @@ export async function POST(req: Request) {
         continue;
       }
 
-      if (password.length < 5) {
+      if (!password || password.length < 5) {
         results.errors.push({
           row: rowNum,
           username,
-          message: "Password minimal 5 karakter",
+          message: "Password wajib diisi (minimal 5 karakter)",
         });
         continue;
       }
 
-      const existing = await db
-        .select({ id: users.id })
-        .from(users)
-        .where(eq(users.username, username))
-        .limit(1);
-
-      if (existing.length > 0) {
+      if (knownUsernames.has(username)) {
         results.skipped++;
         continue;
       }
+      knownUsernames.add(username);
 
-      const passwordHash = await bcrypt.hash(password, 10);
-      const [created] = await db
-        .insert(users)
-        .values({
-          username,
-          passwordHash,
-          name,
-          nip,
-          jabatan,
-          role,
-          isActive: true,
-        })
-        .returning({ id: users.id });
-
-      // Parse kolom tim: misal "SPKRT:LEADER;SE2026" atau "SPKRT, SE2026"
       const rawTeams = (r.tim || r.teams || "").trim();
+      const teamAssignments: Array<{
+        teamId: string;
+        teamRole: "LEADER" | "MEMBER";
+      }> = [];
       if (rawTeams) {
         const tokens = rawTeams
           .split(/[,;]+/)
           .map((t) => t.trim())
           .filter(Boolean);
 
-        const assignments: Array<{
-          teamId: string;
-          userId: string;
-          teamRole: "LEADER" | "MEMBER";
-        }> = [];
-
+        const seenTeamIds = new Set<string>();
         for (const token of tokens) {
           const [codePart, rolePart] = token.split(":").map((s) => s.trim());
           const teamId = teamByCode.get((codePart || "").toUpperCase());
-          if (teamId) {
+          if (teamId && !seenTeamIds.has(teamId)) {
+            seenTeamIds.add(teamId);
             const teamRole =
               rolePart?.toUpperCase() === "LEADER" ||
               rolePart?.toUpperCase() === "KETUA"
                 ? "LEADER"
                 : "MEMBER";
-            assignments.push({
-              teamId,
-              userId: created.id,
-              teamRole,
+            teamAssignments.push({ teamId, teamRole });
+          }
+        }
+      }
+
+      prepared.push({
+        username,
+        password,
+        name: name.slice(0, 150),
+        nip,
+        jabatan,
+        role,
+        teamAssignments,
+      });
+    }
+
+    // Hash password per batch paralel & bulk-insert dalam transaksi per chunk
+    for (let i = 0; i < prepared.length; i += BCRYPT_BATCH_SIZE) {
+      const chunk = prepared.slice(i, i + BCRYPT_BATCH_SIZE);
+      const hashedChunk = await Promise.all(
+        chunk.map(async (item) => ({
+          ...item,
+          passwordHash: await bcrypt.hash(item.password, 10),
+        }))
+      );
+
+      await db.transaction(async (tx) => {
+        const insertedUsers = await tx
+          .insert(users)
+          .values(
+            hashedChunk.map((item) => ({
+              username: item.username,
+              passwordHash: item.passwordHash,
+              name: item.name,
+              nip: item.nip,
+              jabatan: item.jabatan,
+              role: item.role,
+              isActive: true,
+            }))
+          )
+          .onConflictDoNothing({ target: users.username })
+          .returning({ id: users.id, username: users.username });
+
+        const idByUsername = new Map(
+          insertedUsers.map((u) => [u.username.toLowerCase(), u.id])
+        );
+
+        const memberRows: Array<{
+          teamId: string;
+          userId: string;
+          teamRole: "LEADER" | "MEMBER";
+        }> = [];
+        for (const item of hashedChunk) {
+          const userId = idByUsername.get(item.username);
+          if (!userId) continue;
+          for (const a of item.teamAssignments) {
+            memberRows.push({
+              teamId: a.teamId,
+              userId,
+              teamRole: a.teamRole,
             });
           }
         }
 
-        if (assignments.length > 0) {
-          await db
+        if (memberRows.length > 0) {
+          await tx
             .insert(teamMembers)
-            .values(assignments)
+            .values(memberRows)
             .onConflictDoNothing();
         }
-      }
 
-      results.created++;
+        results.created += insertedUsers.length;
+        results.skipped += hashedChunk.length - insertedUsers.length;
+      });
     }
 
     await recordAuditLog({

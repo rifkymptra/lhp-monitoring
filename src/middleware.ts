@@ -3,6 +3,21 @@ import type { NextRequest } from "next/server";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/session";
 
 const PUBLIC_PATHS = ["/login", "/api/auth/login", "/manifest.json"];
+const MUTATING_METHODS = new Set(["POST", "PATCH", "PUT", "DELETE"]);
+
+function isSameOriginMutation(request: NextRequest): boolean {
+  const origin = request.headers.get("origin");
+  if (!origin) return true; // Non-browser / same-origin requests without Origin header
+  const host =
+    request.headers.get("x-forwarded-host") || request.headers.get("host");
+  if (!host) return true;
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    return originHost === host.toLowerCase();
+  } catch {
+    return false;
+  }
+}
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -20,19 +35,24 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const isPublic = PUBLIC_PATHS.some((p) => pathname.startsWith(p));
-  const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-
-  if (isPublic) {
-    if (pathname === "/login" && token) {
-      const verified = await verifySessionToken(token);
-      if (verified) {
-        return NextResponse.redirect(new URL("/dashboard", request.url));
-      }
+  // Defense-in-depth CSRF: pastikan request mutasi API berasal dari origin yang sama
+  if (pathname.startsWith("/api/") && MUTATING_METHODS.has(request.method)) {
+    if (!isSameOriginMutation(request)) {
+      return NextResponse.json(
+        { error: "Permintaan lintas-origin tidak diizinkan" },
+        { status: 403 }
+      );
     }
+  }
+
+  const isPublic = PUBLIC_PATHS.some((p) => pathname.startsWith(p));
+  if (isPublic) {
+    // Jangan redirect /login -> /dashboard di middleware (Edge tidak cek tokenVersion/isActive di DB
+    // sehingga bisa memicu ERR_TOO_MANY_REDIRECTS). Pengecekan redirect dilakukan di Server Page /login.
     return NextResponse.next();
   }
 
+  const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
   if (!token) {
     if (pathname.startsWith("/api/")) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

@@ -19,16 +19,24 @@ export async function DELETE(
   if (!isValidUuid(id)) {
     return NextResponse.json({ error: "ID penanda tidak valid" }, { status: 400 });
   }
-  await db.delete(calendarBlocks).where(eq(calendarBlocks.id, id));
+  try {
+    await db.delete(calendarBlocks).where(eq(calendarBlocks.id, id));
 
-  await recordAuditLog({
-    actorId: currentUser.id,
-    actorUsername: currentUser.username,
-    action: "BLOCK_DELETE",
-    targetType: "calendar_block",
-    targetId: id,
-    req,
-  });
+    await recordAuditLog({
+      actorId: currentUser.id,
+      actorUsername: currentUser.username,
+      action: "BLOCK_DELETE",
+      targetType: "calendar_block",
+      targetId: id,
+      req,
+    });
 
-  return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    console.error("Delete block error:", err);
+    return NextResponse.json(
+      { error: "Gagal menghapus penanda tanggal" },
+      { status: 500 }
+    );
+  }
 }

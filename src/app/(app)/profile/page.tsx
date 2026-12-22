@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Check,
   Eraser,
@@ -10,7 +11,48 @@ import {
   Upload,
   Lock,
 } from "lucide-react";
+import { useCurrentUser } from "@/components/AppShell";
 import { useToast } from "@/components/ToastProvider";
+
+/**
+ * Konversi gambar tanda tangan (PNG/JPG/WebP) ke PNG asli via Canvas (mempertahankan transparansi)
+ * agar 100% terjamin tampil rapi di dokumen PDF maupun Word (.docx).
+ */
+async function convertSignatureToPngBlob(file: Blob): Promise<Blob> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const objUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(objUrl);
+      const maxDim = 900;
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        if (width >= height) {
+          height = Math.round((height * maxDim) / width);
+          width = maxDim;
+        } else {
+          width = Math.round((width * maxDim) / height);
+          height = maxDim;
+        }
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, width);
+      canvas.height = Math.max(1, height);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve(file);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob((blob) => resolve(blob || file), "image/png");
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objUrl);
+      resolve(file);
+    };
+    img.src = objUrl;
+  });
+}
 
 interface UserProfile {
   id: string;
@@ -29,11 +71,14 @@ interface UserProfile {
 }
 
 export default function ProfilePage() {
+  const router = useRouter();
   const toast = useToast();
-  const [user, setUser] = useState<UserProfile | null>(null);
-  const [name, setName] = useState("");
-  const [nip, setNip] = useState("");
-  const [jabatan, setJabatan] = useState("");
+  const shellUser = useCurrentUser();
+
+  const [user, setUser] = useState<UserProfile | null>(shellUser);
+  const [name, setName] = useState(shellUser?.name || "");
+  const [nip, setNip] = useState(shellUser?.nip || "");
+  const [jabatan, setJabatan] = useState(shellUser?.jabatan || "");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [saving, setSaving] = useState(false);
@@ -47,17 +92,29 @@ export default function ProfilePage() {
   const [hasDrawn, setHasDrawn] = useState(false);
 
   useEffect(() => {
+    if (shellUser) {
+      setUser(shellUser);
+      setName(shellUser.name || "");
+      setNip(shellUser.nip || "");
+      setJabatan(shellUser.jabatan || "");
+      return;
+    }
     fetch("/api/auth/me")
-      .then((r) => r.json())
+      .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (d.user) {
+        if (d?.user) {
           setUser(d.user);
           setName(d.user.name || "");
           setNip(d.user.nip || "");
           setJabatan(d.user.jabatan || "");
+        } else {
+          setError("Gagal memuat data profil. Muat ulang halaman.");
         }
+      })
+      .catch(() => {
+        setError("Koneksi terputus saat memuat profil.");
       });
-  }, []);
+  }, [shellUser]);
 
   async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
@@ -91,7 +148,13 @@ export default function ProfilePage() {
         );
         setCurrentPassword("");
         setNewPassword("");
+        // Segarkan AppShell CurrentUserContext agar nama/profil langsung berubah di seluruh aplikasi
+        router.refresh();
       }
+    } catch {
+      const msg = "Gagal terhubung ke server. Periksa koneksi internet Anda.";
+      setError(msg);
+      toast.error("Gagal menyimpan profil", msg);
     } finally {
       setSaving(false);
     }
@@ -102,8 +165,10 @@ export default function ProfilePage() {
     setError("");
     setMessage("");
     try {
+      const pngBlob = await convertSignatureToPngBlob(blob);
+      const baseName = fileName.replace(/\.[^.]+$/, "") || "ttd-digital";
       const fd = new FormData();
-      fd.append("file", new File([blob], fileName, { type: "image/png" }));
+      fd.append("file", new File([pngBlob], `${baseName}.png`, { type: "image/png" }));
       const res = await fetch("/api/profile/signature", {
         method: "POST",
         body: fd,
@@ -125,7 +190,13 @@ export default function ProfilePage() {
           "Akan otomatis tercetak pada dokumen Word & PDF LHP."
         );
         clearCanvas();
+        // Segarkan AppShell CurrentUserContext agar status TTD di Beranda & Editor LHP langsung terbarui
+        router.refresh();
       }
+    } catch {
+      const msg = "Gagal terhubung ke server saat mengunggah tanda tangan.";
+      setError(msg);
+      toast.error("Gagal mengunggah tanda tangan", msg);
     } finally {
       setUploadingSig(false);
     }

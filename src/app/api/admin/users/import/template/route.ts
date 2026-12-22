@@ -137,8 +137,8 @@ export async function GET() {
       desc: "Huruf kecil/angka/titik/strip/underscore, minimal 5 karakter, tanpa spasi. Username yang sudah terdaftar otomatis dilewati.",
     },
     {
-      col: "password",
-      desc: "Password awal akun (minimal 5 karakter). Jika dikosongkan, otomatis diisi 'Sipandu2026!'.",
+      col: "password (Wajib)",
+      desc: "Password awal akun (minimal 5 karakter, wajib diisi). Disarankan gunakan password unik per pegawai.",
     },
     {
       col: "nama (Wajib)",

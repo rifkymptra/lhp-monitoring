@@ -42,7 +42,7 @@ export async function validateLhpDateForUser(params: {
 }): Promise<DateValidationResult> {
   const { userId, taskDate, teamId, excludeLhpId } = params;
 
-  // 1. Cek bentrok LHP milik pegawai di tanggal yang sama (aturan keras 1 hari = 1 LHP)
+  // Jalankan 3 query independen secara PARALEL (cek LHP existing + keanggotaan tim + blok tanggal)
   const existingConditions = [
     eq(lhps.userId, userId),
     eq(lhps.taskDate, taskDate),
@@ -51,16 +51,42 @@ export async function validateLhpDateForUser(params: {
     existingConditions.push(ne(lhps.id, excludeLhpId));
   }
 
-  const [existing] = await db
-    .select({
-      id: lhps.id,
-      destination: lhps.destination,
-      teamName: teams.name,
-    })
-    .from(lhps)
-    .innerJoin(teams, eq(lhps.teamId, teams.id))
-    .where(and(...existingConditions))
-    .limit(1);
+  const [[existing], memberships, blocks] = await Promise.all([
+    db
+      .select({
+        id: lhps.id,
+        destination: lhps.destination,
+        teamName: teams.name,
+      })
+      .from(lhps)
+      .innerJoin(teams, eq(lhps.teamId, teams.id))
+      .where(and(...existingConditions))
+      .limit(1),
+    db
+      .select({ teamId: teamMembers.teamId })
+      .from(teamMembers)
+      .where(eq(teamMembers.userId, userId)),
+    db
+      .select({
+        id: calendarBlocks.id,
+        title: calendarBlocks.title,
+        reason: calendarBlocks.reason,
+        scope: calendarBlocks.scope,
+        blockType: calendarBlocks.blockType,
+        teamId: calendarBlocks.teamId,
+        targetUserId: calendarBlocks.targetUserId,
+        teamCode: teams.code,
+        teamName: teams.name,
+      })
+      .from(calendarBlocks)
+      .leftJoin(teams, eq(calendarBlocks.teamId, teams.id))
+      .where(
+        and(
+          lte(calendarBlocks.startDate, taskDate),
+          gte(calendarBlocks.endDate, taskDate)
+        )
+      ),
+  ]);
 
   if (existing) {
     return {
@@ -72,34 +98,7 @@ export async function validateLhpDateForUser(params: {
     };
   }
 
-  // 2. Ambil daftar tim pegawai untuk memeriksa penandaan berscope TEAM
-  const memberships = await db
-    .select({ teamId: teamMembers.teamId })
-    .from(teamMembers)
-    .where(eq(teamMembers.userId, userId));
   const userTeamIds = new Set(memberships.map((m) => m.teamId));
-
-  // 3. Ambil semua penandaan kalender yang mencakup taskDate
-  const blocks = await db
-    .select({
-      id: calendarBlocks.id,
-      title: calendarBlocks.title,
-      reason: calendarBlocks.reason,
-      scope: calendarBlocks.scope,
-      blockType: calendarBlocks.blockType,
-      teamId: calendarBlocks.teamId,
-      targetUserId: calendarBlocks.targetUserId,
-      teamCode: teams.code,
-      teamName: teams.name,
-    })
-    .from(calendarBlocks)
-    .leftJoin(teams, eq(calendarBlocks.teamId, teams.id))
-    .where(
-      and(
-        lte(calendarBlocks.startDate, taskDate),
-        gte(calendarBlocks.endDate, taskDate)
-      )
-    );
 
   // Ambil daftar user target dari tabel relasi multi-user (calendar_block_users)
   const blockIds = blocks.map((b) => b.id);

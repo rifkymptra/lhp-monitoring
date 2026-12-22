@@ -122,6 +122,7 @@ npx tsx src/db/migrate-form-builder.ts
 npx tsx src/db/migrate-form-templates.ts
 npx tsx src/db/migrate-security-hardening.ts
 npx tsx src/db/migrate-photo-location.ts
+npx tsx src/db/migrate-audit-wave12.ts
 npm run db:seed
 ```
 

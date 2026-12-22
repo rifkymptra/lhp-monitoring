@@ -35,32 +35,33 @@ export async function GET() {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const allUsers = await db
-    .select({
-      id: users.id,
-      username: users.username,
-      name: users.name,
-      nip: users.nip,
-      jabatan: users.jabatan,
-      role: users.role,
-      signatureUrl: users.signatureUrl,
-      isActive: users.isActive,
-      createdAt: users.createdAt,
-    })
-    .from(users)
-    .orderBy(asc(users.name));
-
-  const memberships = await db
-    .select({
-      userId: teamMembers.userId,
-      teamId: teamMembers.teamId,
-      teamRole: teamMembers.teamRole,
-      teamCode: teams.code,
-      teamName: teams.name,
-      teamColor: teams.color,
-    })
-    .from(teamMembers)
-    .innerJoin(teams, eq(teamMembers.teamId, teams.id));
+  const [allUsers, memberships] = await Promise.all([
+    db
+      .select({
+        id: users.id,
+        username: users.username,
+        name: users.name,
+        nip: users.nip,
+        jabatan: users.jabatan,
+        role: users.role,
+        signatureUrl: users.signatureUrl,
+        isActive: users.isActive,
+        createdAt: users.createdAt,
+      })
+      .from(users)
+      .orderBy(asc(users.name)),
+    db
+      .select({
+        userId: teamMembers.userId,
+        teamId: teamMembers.teamId,
+        teamRole: teamMembers.teamRole,
+        teamCode: teams.code,
+        teamName: teams.name,
+        teamColor: teams.color,
+      })
+      .from(teamMembers)
+      .innerJoin(teams, eq(teamMembers.teamId, teams.id)),
+  ]);
 
   const membersByUser = new Map<string, typeof memberships>();
   for (const m of memberships) {

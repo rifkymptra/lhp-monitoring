@@ -834,9 +834,30 @@ function fetchCachedPdfImage(
   return pending;
 }
 
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const runners = Array.from(
+    { length: Math.min(limit, Math.max(items.length, 1)) },
+    async () => {
+      while (cursor < items.length) {
+        const idx = cursor++;
+        results[idx] = await worker(items[idx], idx);
+      }
+    }
+  );
+  await Promise.all(runners);
+  return results;
+}
+
 /**
  * Menggabungkan banyak LHP (mode LHP Saja) ke dalam 1 file PDF.
- * Setiap LHP menempati 1 halaman A4 utuh berurutan dengan cache tanda tangan & foto.
+ * Setiap LHP menempati 1 halaman A4 utuh berurutan dengan cache tanda tangan & foto
+ * serta pembatasan konkurensi unduh agar hemat RAM dan bebas timeout di Vercel.
  */
 export async function generateBatchLhpPdfBuffer(
   items: LhpDocumentData[],
@@ -844,8 +865,7 @@ export async function generateBatchLhpPdfBuffer(
 ): Promise<Buffer> {
   const imageCache: PdfImageCache = new Map();
 
-  const pages = await Promise.all(
-    items.map(async (data, itemIdx) => {
+  const pages = await mapWithConcurrency(items, 5, async (data, itemIdx) => {
       const formattedDate = formatIndonesianDate(data.taskDate);
       const signatureImg = data.signatureUrl
         ? await fetchCachedPdfImage(data.signatureUrl, imageCache)
@@ -1002,8 +1022,7 @@ export async function generateBatchLhpPdfBuffer(
           </View>
         </Page>
       );
-    })
-  );
+    });
 
   const doc = <Document title={title}>{pages}</Document>;
   return Buffer.from(await renderToBuffer(doc));
