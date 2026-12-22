@@ -189,31 +189,35 @@ export default function AdminPage() {
     }
   }
 
-  async function refreshAll() {
+  async function refreshAll(signal?: AbortSignal) {
     setLoading(true);
     try {
-      const [uRes, tRes, bRes, sRes, ftRes] = await Promise.all([
-        fetch("/api/admin/users"),
-        fetch("/api/admin/teams"),
-        fetch("/api/admin/blocks"),
-        fetch("/api/admin/settings"),
-        fetch("/api/admin/form-templates"),
-      ]);
-      if (uRes.ok) setUsers((await uRes.json()).users || []);
-      if (tRes.ok) setTeams((await tRes.json()).teams || []);
-      if (bRes.ok) setBlocks((await bRes.json()).blocks || []);
-      if (sRes.ok) {
-        const sd = await sRes.json();
-        if (sd.settings) setOfficeHead(sd.settings);
+      const res = await fetch("/api/admin/bootstrap", { signal });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        setError(d.error || "Gagal memuat data Panel Admin");
+        return;
       }
-      if (ftRes.ok) setFormTemplates((await ftRes.json()).templates || []);
+      const data = await res.json();
+      setUsers(data.users || []);
+      setTeams(data.teams || []);
+      setBlocks(data.blocks || []);
+      if (data.settings) setOfficeHead(data.settings);
+      setFormTemplates(data.templates || []);
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") return;
+      setError("Koneksi terputus saat memuat Panel Admin. Coba muat ulang.");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
   }
 
   useEffect(() => {
-    refreshAll();
+    const controller = new AbortController();
+    refreshAll(controller.signal);
+    return () => controller.abort();
   }, []);
 
   function flash(msg: string) {

@@ -18,11 +18,13 @@ function getDbInstance(): DrizzleDb {
           "DATABASE_URL belum diatur. Silakan isi di file .env.local"
         );
       }
-      // prepare: false wajib untuk Supabase Transaction Pooler (port 6543)
+      // prepare: false & fetch_types: false optimal untuk Supabase Transaction Pooler (port 6543)
       globalForDb.postgresClient = postgres(connectionString, {
         prepare: false,
-        max: 5,
-        idle_timeout: 20,
+        fetch_types: false,
+        max: 10,
+        idle_timeout: 15,
+        max_lifetime: 60 * 5,
         connect_timeout: 10,
       });
     }

@@ -1,12 +1,18 @@
 import type { NextConfig } from "next";
 
+const isProd = process.env.NODE_ENV === "production";
+
 const cspValue = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
+  isProd
+    ? "script-src 'self' 'unsafe-inline'"
+    : "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://*.supabase.co",
   "font-src 'self' data:",
-  "connect-src 'self' https://*.tile.openstreetmap.org",
+  isProd
+    ? "connect-src 'self' https://*.tile.openstreetmap.org"
+    : "connect-src 'self' ws: wss: https://*.tile.openstreetmap.org",
   "worker-src 'self'",
   "manifest-src 'self'",
   "frame-ancestors 'none'",

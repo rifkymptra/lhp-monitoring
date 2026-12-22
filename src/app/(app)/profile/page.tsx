@@ -326,6 +326,8 @@ export default function ProfilePage() {
             ref={canvasRef}
             width={520}
             height={170}
+            role="img"
+            aria-label="Kanvas Tanda Tangan Digital"
             onPointerDown={startDraw}
             onPointerMove={moveDraw}
             onPointerUp={endDraw}
@@ -380,10 +382,15 @@ export default function ProfilePage() {
 
         <div className="grid sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
+            <label
+              htmlFor="profile-username"
+              className="block text-xs font-semibold text-slate-600 mb-1"
+            >
               Username
             </label>
             <input
+              id="profile-username"
+              name="username"
               type="text"
               value={user.username}
               disabled
@@ -391,10 +398,15 @@ export default function ProfilePage() {
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
+            <label
+              htmlFor="profile-name"
+              className="block text-xs font-semibold text-slate-600 mb-1"
+            >
               Nama Lengkap (Tampil di LHP)
             </label>
             <input
+              id="profile-name"
+              name="name"
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -403,10 +415,15 @@ export default function ProfilePage() {
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
+            <label
+              htmlFor="profile-nip"
+              className="block text-xs font-semibold text-slate-600 mb-1"
+            >
               NIP (Opsional)
             </label>
             <input
+              id="profile-nip"
+              name="nip"
               type="text"
               value={nip}
               onChange={(e) => setNip(e.target.value)}
@@ -415,10 +432,15 @@ export default function ProfilePage() {
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
+            <label
+              htmlFor="profile-jabatan"
+              className="block text-xs font-semibold text-slate-600 mb-1"
+            >
               Jabatan (Opsional)
             </label>
             <input
+              id="profile-jabatan"
+              name="jabatan"
               type="text"
               value={jabatan}
               onChange={(e) => setJabatan(e.target.value)}
@@ -464,11 +486,17 @@ export default function ProfilePage() {
           </div>
           <div className="grid sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
+              <label
+                htmlFor="profile-current-password"
+                className="block text-xs font-semibold text-slate-600 mb-1"
+              >
                 Password Saat Ini
               </label>
               <input
+                id="profile-current-password"
+                name="currentPassword"
                 type="password"
+                autoComplete="current-password"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 placeholder="Isi jika ingin mengganti password"
@@ -476,11 +504,17 @@ export default function ProfilePage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
+              <label
+                htmlFor="profile-new-password"
+                className="block text-xs font-semibold text-slate-600 mb-1"
+              >
                 Password Baru
               </label>
               <input
+                id="profile-new-password"
+                name="newPassword"
                 type="password"
+                autoComplete="new-password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="Minimal 5 karakter"
