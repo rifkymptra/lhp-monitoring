@@ -6,6 +6,7 @@ import { fieldPhotos, lhpPhotos, lhps } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { evaluateGpsStatus } from "@/lib/calendar-rules";
 import { isValidUuid } from "@/lib/security";
+import { resolvePhotoLocationLabel } from "@/lib/reverse-geocode";
 
 const attachSchema = z.object({
   fieldPhotoIds: z.array(z.string().uuid()).min(1, "Pilih minimal 1 foto"),
@@ -73,6 +74,25 @@ export async function POST(
     let order = existingPhotos.length;
 
     for (const item of bankItems) {
+      let locationLabel = item.locationLabel ?? null;
+      if (
+        !locationLabel &&
+        item.latitude !== null &&
+        item.longitude !== null
+      ) {
+        locationLabel = await resolvePhotoLocationLabel(
+          item.latitude,
+          item.longitude,
+          item.accuracyMeters
+        );
+        if (locationLabel) {
+          await db
+            .update(fieldPhotos)
+            .set({ locationLabel })
+            .where(eq(fieldPhotos.id, item.id));
+        }
+      }
+
       const gpsStatus = evaluateGpsStatus({
         latitude: item.latitude,
         longitude: item.longitude,
@@ -91,6 +111,7 @@ export async function POST(
           latitude: item.latitude,
           longitude: item.longitude,
           accuracyMeters: item.accuracyMeters,
+          locationLabel,
           capturedAt: item.capturedAt,
           exifDevice: item.exifDevice || "Bank Foto Lapangan (Live GPS)",
           gpsStatus,

@@ -30,6 +30,7 @@ registerStdFonts(
   TimesBoldItalicFont
 );
 import { fetchImageForDocument, type FetchedImage } from "@/lib/image-fetch";
+import { formatPhotoStamp } from "@/lib/photo-stamp";
 import { formatIndonesianDate } from "@/lib/utils";
 import type { LhpDocumentData } from "@/lib/lhp-docx";
 import {
@@ -239,12 +240,19 @@ const styles = StyleSheet.create({
     marginBottom: 6,
     alignItems: "center",
   },
-  caption: {
-    fontSize: 8.5,
-    fontStyle: "italic",
+  photoStamp: {
+    fontSize: 8,
     textAlign: "center",
     marginTop: 3,
-    color: "#333333",
+    color: "#1f2937",
+    lineHeight: 1.25,
+  },
+  caption: {
+    fontSize: 8,
+    fontStyle: "italic",
+    textAlign: "center",
+    marginTop: 1.5,
+    color: "#444444",
   },
   emptyPhoto: {
     fontSize: 9.5,
@@ -279,7 +287,13 @@ export async function generateLhpPdfBuffer(
     await Promise.all(
       data.photos.map(async (p) => {
         const fetched = await fetchImageForDocument(p.imageUrl);
-        return fetched ? { dataUri: fetched.dataUri, caption: p.caption } : null;
+        return fetched
+          ? {
+              dataUri: fetched.dataUri,
+              caption: p.caption,
+              stamp: formatPhotoStamp(p.locationLabel, p.capturedAt),
+            }
+          : null;
       })
     )
   ).filter((p): p is NonNullable<typeof p> => p !== null);
@@ -311,8 +325,8 @@ export async function generateLhpPdfBuffer(
       return <Text style={styles.emptyPhoto}>(Belum ada foto dokumentasi)</Text>;
     }
     if (loadedPhotos.length === 1) {
-      const fixedH = context === "lhp" ? 175 : 220;
-      const fixedW = context === "lhp" ? 310 : 330;
+      const fixedH = context === "lhp" ? 162 : 205;
+      const fixedW = context === "lhp" ? 305 : 325;
       return (
         <View style={{ alignItems: "center" }}>
           <Image
@@ -323,6 +337,9 @@ export async function generateLhpPdfBuffer(
               objectFit: "contain",
             }}
           />
+          {loadedPhotos[0].stamp ? (
+            <Text style={styles.photoStamp}>{loadedPhotos[0].stamp}</Text>
+          ) : null}
           {loadedPhotos[0].caption ? (
             <Text style={styles.caption}>{loadedPhotos[0].caption}</Text>
           ) : null}
@@ -333,11 +350,11 @@ export async function generateLhpPdfBuffer(
     const gridH =
       context === "lhp"
         ? loadedPhotos.length <= 2
-          ? 135
-          : 98
+          ? 124
+          : 88
         : loadedPhotos.length <= 2
-          ? 165
-          : 125;
+          ? 152
+          : 115;
 
     return (
       <View style={styles.photoGrid}>
@@ -351,6 +368,9 @@ export async function generateLhpPdfBuffer(
                 objectFit: "contain",
               }}
             />
+            {photo.stamp ? (
+              <Text style={styles.photoStamp}>{photo.stamp}</Text>
+            ) : null}
             {photo.caption ? (
               <Text style={styles.caption}>{photo.caption}</Text>
             ) : null}
@@ -836,7 +856,11 @@ export async function generateBatchLhpPdfBuffer(
           data.photos.map(async (p) => {
             const fetched = await fetchCachedPdfImage(p.imageUrl, imageCache);
             return fetched
-              ? { dataUri: fetched.dataUri, caption: p.caption }
+              ? {
+                  dataUri: fetched.dataUri,
+                  caption: p.caption,
+                  stamp: formatPhotoStamp(p.locationLabel, p.capturedAt),
+                }
               : null;
           })
         )
@@ -859,11 +883,14 @@ export async function generateBatchLhpPdfBuffer(
               <Image
                 src={loadedPhotos[0].dataUri}
                 style={{
-                  width: 310,
-                  height: 175,
+                  width: 305,
+                  height: 162,
                   objectFit: "contain",
                 }}
               />
+              {loadedPhotos[0].stamp ? (
+                <Text style={styles.photoStamp}>{loadedPhotos[0].stamp}</Text>
+              ) : null}
               {loadedPhotos[0].caption ? (
                 <Text style={styles.caption}>{loadedPhotos[0].caption}</Text>
               ) : null}
@@ -871,7 +898,7 @@ export async function generateBatchLhpPdfBuffer(
           );
         }
 
-        const gridH = loadedPhotos.length <= 2 ? 135 : 98;
+        const gridH = loadedPhotos.length <= 2 ? 124 : 88;
         return (
           <View style={styles.photoGrid}>
             {loadedPhotos.map((photo, idx) => (
@@ -884,6 +911,9 @@ export async function generateBatchLhpPdfBuffer(
                     objectFit: "contain",
                   }}
                 />
+                {photo.stamp ? (
+                  <Text style={styles.photoStamp}>{photo.stamp}</Text>
+                ) : null}
                 {photo.caption ? (
                   <Text style={styles.caption}>{photo.caption}</Text>
                 ) : null}

@@ -674,11 +674,11 @@ function UserGuidePdf() {
     ["Pengantar", "Daftar Isi & Mengenal SIPANDU", "Hal. 2"],
     ["BAB 1", "Cara Membuka & Memasang SIPANDU di HP (Android & iPhone)", "Hal. 3"],
     ["BAB 2", "Login, Mengenal Menu & Mengatur Tanda Tangan Digital", "Hal. 4"],
-    ["BAB 3", "Bank Foto Lapangan (Jepret Cepat di Lokasi Tugas)", "Hal. 5"],
+    ["BAB 3", "Bank Foto Lapangan (GPS Akurat & Jepret Offline)", "Hal. 5"],
     ["BAB 4 (Bag. 1)", "Membuat LHP Baru & Mengisi Formulir Kegiatan", "Hal. 6"],
     ["BAB 4 (Bag. 2)", "Lampirkan Foto, Finalisasi & Unduh Dokumen (PDF / Word)", "Hal. 7"],
-    ["BAB 5", "Menggunakan Beranda & Kalender Pribadi", "Hal. 8"],
-    ["BAB 6", "Panduan Khusus Ketua Tim & Pimpinan (Kalender Tim & Peta)", "Hal. 9"],
+    ["BAB 5", "Beranda, Rekap Ekspor Gabungan & Kalender Pribadi", "Hal. 8"],
+    ["BAB 6", "Panduan Ketua Tim & Pimpinan (Rekap Tim, Kalender & Peta)", "Hal. 9"],
     ["BAB 7 (Bag. 1)", "Panduan Admin: Pegawai, Import Excel & Tim Kegiatan", "Hal. 10"],
     ["BAB 7 (Bag. 2)", "Panduan Admin: Form Builder, Penanda Kalender & Instansi", "Hal. 11"],
     ["BAB 8", "Tanya Jawab (FAQ) & Bantuan Cepat", "Hal. 12"],
@@ -1107,11 +1107,11 @@ function UserGuidePdf() {
             }}
           >
             {[
-              ["Beranda", "Daftar LHP Anda", true],
-              ["Bank Foto", "Simpan foto cepat", false],
-              ["Buat LHP", "Tulis laporan baru", false],
+              ["Beranda", "Menu utama", true],
+              ["Bank Foto", "Jepret & offline", false],
+              ["Buat LHP", "Laporan baru", false],
+              ["Rekap", "Gabung PDF/Word", false],
               ["Kalender", "Jadwal & bentrok", false],
-              ["Monitoring", "Khusus Ketua/Pimp.", false],
             ].map(([lbl, sub, active], i) => (
               <View key={i} style={{ alignItems: "center", width: 88 }}>
                 <View
@@ -1143,7 +1143,8 @@ function UserGuidePdf() {
           </View>
           <Text style={{ fontSize: 7.8, color: C.slate500, marginTop: 5 }}>
             Menu Profil & Tanda Tangan di HP terletak di ikon orang pada bilah
-            atas kanan layar. Di Laptop ada di menu sisi kiri.
+            atas kanan layar (Monitoring Peta ada di kartu Menu Utama Beranda).
+            Di Laptop seluruh menu ada di sisi kiri.
           </Text>
         </View>
 
@@ -1180,8 +1181,8 @@ function UserGuidePdf() {
         <ChapterHeader
           num="3"
           audience="UNTUK SEMUA PEGAWAI"
-          title="Bank Foto Lapangan (Jepret Cepat di Lokasi)"
-          subtitle="Saat sedang bertugas di desa atau lapangan, Bapak/Ibu tidak perlu repot langsung mengetik LHP panjang di bawah terik matahari. Cukup foto dulu 5 detik, isi LHP-nya nanti saat santai!"
+          title="Bank Foto Lapangan (GPS Akurat & Offline)"
+          subtitle="Saat bertugas di desa atau lapangan, cukup foto 5 detik — nama Desa, Kecamatan, dan jam WIB otomatis tercatat, bahkan tetap bisa menjepret saat sinyal internet hilang!"
         />
 
         <View style={styles.grid2}>
@@ -1231,22 +1232,22 @@ function UserGuidePdf() {
           />
           <StepItem
             num={3}
-            title="Arahkan Kamera dan Tekan Tombol Jepret"
-            desc="Ambil foto dokumentasi kegiatan lapangan. Setelah foto tampil di pratinjau, tekan Simpan ke Bank Foto. Akan muncul notifikasi hijau di pojok kanan atas tanda foto berhasil tersimpan."
+            title="Cek Indikator GPS di Layar Kamera lalu Jepret"
+            desc="Di bagian atas layar kamera tampil status GPS (hijau = akurat, kuning = tunggu 3-5 detik atau tekan Segarkan GPS). Begitu dijepret, nama Desa/Kecamatan & waktu otomatis terdeteksi (contoh: Desa Cintakarya, Kecamatan Samarang. 11.15 WIB, 22-12-26)."
           />
           <StepItem
             num={4}
-            title="Lampirkan Foto ke LHP Kapan Saja"
-            desc="Buka menu Bank Foto. Centang satu atau beberapa foto yang ingin dipakai (maksimal 4 foto agar cetakan LHP pas dan rapi), lalu ketuk tombol biru Buat LHP dari Foto Terpilih. Tanggal tugas akan otomatis menyesuaikan tanggal foto!"
+            title="Jepret Offline (Saat Sinyal Hilang di Desa)"
+            desc="Bila sinyal internet terputus, foto + GPS satelit otomatis tersimpan di Antrean Foto Offline di HP Anda. Begitu sinyal kembali, cukup tekan tombol oranye 'Sinkronkan Foto Sekarang' di Beranda atau Bank Foto."
           />
         </View>
 
         <Text style={styles.sectionHeading}>
           Mengelola Daftar Foto di Bank Foto
         </Text>
-        <Bullet text="Gunakan tab filter Semua / Belum Dipakai / Sudah Dipakai LHP agar mudah melihat foto mana saja yang belum dibuatkan LHP-nya." />
-        <Bullet text="Ukuran foto otomatis dikompresi oleh sistem menjadi ringan sehingga tidak menghabiskan kuota internet maupun memori HP Anda." />
-        <Bullet text="Jika Anda menghapus foto dari Bank Foto padahal foto itu sudah sempat masuk ke suatu LHP, jangan khawatir — foto di dalam LHP tersebut tetap aman dan tidak ikut hilang." />
+        <Bullet text="Centang 1 sampai 4 foto lalu tekan 'Buat LHP dari Foto Terpilih' — tanggal tugas otomatis menyesuaikan tanggal foto." />
+        <Bullet text="Gunakan filter Semua / Belum Dipakai / Sudah di LHP. Ukuran foto dikompresi otomatis agar hemat kuota & memori HP." />
+        <Bullet text="Jika akurasi GPS sangat kasar (> 500m, misal di dalam gedung), sistem otomatis hanya mencetak jam & tanggal agar tidak salah nama desa." />
 
         <Callout
           type="tip"
@@ -1411,9 +1412,9 @@ function UserGuidePdf() {
           Pada bagian Foto Dokumentasi di editor LHP, tersedia 3 tombol praktis
           yang bisa Anda pilih:
         </Text>
-        <Bullet text="Pilih dari Bank Foto (Paling Disarankan): Pilih foto yang sebelumnya sudah Anda jepret saat di lokasi tugas." />
-        <Bullet text="Kamera Langsung: Ambil foto langsung saat itu juga jika sedang berada di lokasi." />
-        <Bullet text="Pilih dari Galeri: Ambil foto yang tersimpan di galeri HP atau komputer Anda." />
+        <Bullet text="Pilih dari Bank Foto (Paling Disarankan): Foto sudah dilengkapi data Desa/Kecamatan & waktu pengambilan." />
+        <Bullet text="Ambil Foto Langsung: Ambil foto langsung di lokasi dengan indikator akurasi GPS real-time." />
+        <Bullet text="Upload Foto / File: Ambil dari galeri HP/komputer (bila tanpa GPS, di LHP tetap tercetak jam & tanggal foto)." />
 
         <Text style={styles.sectionHeading}>
           Langkah 4 — Simpan Draft vs Finalisasi LHP
@@ -1450,8 +1451,10 @@ function UserGuidePdf() {
           Langkah 5 — Mengunduh Dokumen Word (.docx) & PDF
         </Text>
         <Text style={styles.paragraph}>
-          Setelah LHP tersimpan (baik dari halaman detail LHP maupun langsung
-          dari kartu di Beranda), tekan tombol unduh sesuai kebutuhan Anda:
+          Begitu menekan Finalisasi, layar otomatis mengarah ke Panel Unduh
+          berwarna hijau di bagian bawah (atau Anda bisa mengunduh ulang kapan
+          saja di menu Rekap LHP). Setiap foto otomatis mencetak lokasi & waktu
+          resmi tepat di bawahnya:
         </Text>
 
         <View style={styles.table}>
@@ -1502,33 +1505,33 @@ function UserGuidePdf() {
         />
       </GuidePage>
 
-      {/* ==================== HALAMAN 8: BAB 5 BERANDA & KALENDER PRIBADI ==================== */}
-      <GuidePage pageNum={8} tag="BAB 5 · BERANDA & KALENDER">
+      {/* ==================== HALAMAN 8: BAB 5 BERANDA, REKAP & KALENDER PRIBADI ==================== */}
+      <GuidePage pageNum={8} tag="BAB 5 · REKAP & KALENDER">
         <ChapterHeader
           num="5"
           audience="UNTUK SEMUA PEGAWAI"
-          title="Menggunakan Beranda & Kalender Pribadi"
-          subtitle="Cara mencari LHP lama dengan cepat, mengedit atau mencetak ulang laporan, serta memantau jadwal dinas Anda lewat Kalender Saya."
+          title="Beranda, Rekap Gabungan & Kalender"
+          subtitle="Mengenal Beranda sebagai pusat menu, cara menggabungkan banyak LHP menjadi 1 file PDF/Word di menu Rekap, serta memantau jadwal di Kalender."
         />
 
         <Text style={styles.sectionHeading}>
-          A. Memanfaatkan Halaman Beranda
+          A. Beranda & Rekap LHP (Termasuk Ekspor Gabungan!)
         </Text>
         <View style={styles.stepList}>
           <StepItem
             num={1}
-            title="Ringkasan Angka di Bagian Atas"
-            desc="Di bawah sapaan Selamat Pagi/Siang/Sore, Anda dapat melihat jumlah total LHP yang sudah dibuat, berapa yang berstatus Final, dan berapa yang masih Draft."
+            title="Beranda Sebagai Pusat Navigasi"
+            desc="Beranda menampilkan ringkasan Total / Final / Draft (ketuk angkanya untuk langsung masuk ke Rekap terfilter), tombol Jepret Foto Cepat 5 detik, serta kartu Menu Utama."
           />
           <StepItem
             num={2}
-            title="Mencari & Menyaring LHP Lama"
-            desc="Jika LHP Anda sudah banyak (puluhan laporan), gunakan kotak Pencarian (ketik nama desa/tujuan atau perihal), filter Kegiatan/Tim, filter Bulan, atau filter Status (Draft/Final). Daftar dibagi rapi per 10 laporan dengan tombol Sebelumnya / Berikutnya."
+            title="Cari & Saring LHP di Menu 'Rekap'"
+            desc="Buka menu Rekap > tab LHP Saya. Saring laporan berdasarkan Kegiatan/Tim, Bulan, Status, atau kotak Pencarian. Pada setiap kartu tersedia tombol Edit, Unduh PDF/Word satuan, dan Hapus."
           />
           <StepItem
             num={3}
-            title="Aksi Cepat pada Setiap Kartu LHP"
-            desc="Pada tiap baris LHP Anda bisa langsung menekan tombol Edit (jika ingin memperbaiki), tombol Unduh Word/PDF (untuk mencetak ulang kapan saja), atau ikon Hapus (dilengkapi konfirmasi agar tidak terhapus tak sengaja)."
+            title="Gabungkan Banyak LHP ke 1 File PDF / Word"
+            desc="Ingin mencetak semua LHP kegiatan SPKRT dalam 1 file? Saring kegiatannya > centang LHP yang diinginkan (atau klik 'Pilih Semua Hasil Filter', maks 25 LHP) > tekan tombol 'Gabung PDF' atau 'Gabung Word'!"
           />
         </View>
 
@@ -1539,24 +1542,19 @@ function UserGuidePdf() {
           <StepItem
             num={1}
             title="Buka Menu Kalender & Ganti Bulan"
-            desc="Ketuk menu Kalender. Tombol panah kiri (<) dan kanan (>) untuk mengganti bulan beserta tombol 'Hari Ini' berada tepat di atas kotak kalender agar mudah ditemukan."
+            desc="Ketuk menu Kalender. Tombol panah kiri (<) dan kanan (>) beserta tombol 'Hari Ini' berada tepat di atas kotak kalender agar mudah ditemukan."
           />
           <StepItem
             num={2}
-            title="Membaca Penanda di Tanggal Kalender"
-            desc="Tanggal yang sudah memiliki LHP Anda ditandai dengan label/warna kegiatan. Tanggal dengan latar kuning/amber menandakan adanya catatan agenda atau pengingat khusus dari Admin."
-          />
-          <StepItem
-            num={3}
-            title="Klik Tanggal Kosong untuk Langsung Membuat LHP"
-            desc="Ketuk salah satu tanggal yang masih kosong, lalu klik tombol Buat LHP di Tanggal Ini — tanggal tugas otomatis terisi tanpa perlu memilih ulang."
+            title="Ketuk Tanggal untuk Membuka Panel Mengambang"
+            desc="Ketuk tanggal mana pun (yang sudah ada LHP, agenda kuning Admin, atau masih kosong) — langsung muncul kotak rincian mengambang (Bottom Sheet di HP / Popup di Laptop) untuk melihat detail, mengunduh, atau langsung membuat LHP baru."
           />
         </View>
 
         <Callout
           type="tip"
           title="LHP YANG SUDAH FINAL TETAP BISA DIPERBAIKI"
-          text="Menemukan salah ketik nama desa atau ingin menambah foto setelah LHP berstatus Final? Tidak perlu menghapus LHP! Cukup buka kembali LHP tersebut dari Beranda, perbaiki isinya, lalu tekan Simpan & Perbarui."
+          text="Menemukan salah ketik atau ingin menambah foto setelah LHP berstatus Final? Tidak perlu menghapus! Buka kembali LHP tersebut dari menu Rekap, perbaiki isinya, lalu tekan Simpan & Perbarui."
         />
       </GuidePage>
 
@@ -1577,23 +1575,18 @@ function UserGuidePdf() {
         />
 
         <Text style={styles.sectionHeading}>
-          A. Kalender Tim (Melihat Siapa Membuat LHP di Tiap Tanggal)
+          A. Rekap Tim (Ekspor Gabungan) & Kalender Tim
         </Text>
         <View style={styles.stepList}>
           <StepItem
             num={1}
-            title="Buka Menu Kalender lalu Pilih Tab 'Kalender Tim'"
-            desc="Di bagian atas halaman Kalender terdapat tombol pilihan 'Kalender Saya' dan 'Kalender Tim'. Ketuk 'Kalender Tim'."
+            title="Ekspor Gabungan LHP Anggota di Menu 'Rekap > LHP Tim'"
+            desc="Pilih tab 'LHP Tim' di menu Rekap, saring berdasarkan Kegiatan, Bulan, atau Nama Pegawai, lalu centang beberapa LHP (maks 25) dan klik 'Gabung PDF' atau 'Gabung Word' untuk mengunduh kompilasi SPJ dalam 1 file."
           />
           <StepItem
             num={2}
-            title="Pilih Kegiatan Tertentu atau Semua Kegiatan"
-            desc="Gunakan menu dropdown Kegiatan untuk memfokuskan tampilan pada satu survei/tim saja, atau pilih 'Semua Kegiatan' untuk gambaran lengkap."
-          />
-          <StepItem
-            num={3}
-            title="Ketuk Tanggal untuk Melihat Daftar Pegawai"
-            desc="Setiap tanggal menampilkan jumlah & nama pegawai yang menyusun LHP pada hari itu. Ketuk salah satu tanggal (atau nama pegawai) untuk membuka rincian LHP, foto dokumentasi, dan mengunduh PDF/Word-nya."
+            title="Pantau Jadwal Harian di 'Kalender > Kalender Tim'"
+            desc="Pilih kegiatan tertentu atau Semua Kegiatan. Ketuk tanggal mana saja untuk memunculkan panel mengambang berisi daftar pegawai yang membuat LHP hari itu beserta tombol Detail & Unduh."
           />
         </View>
 
@@ -1609,7 +1602,7 @@ function UserGuidePdf() {
           <StepItem
             num={2}
             title="Membaca Peta Sebaran Kabupaten Garut"
-            desc="Setiap titik (pin) berwarna pada peta menunjukkan lokasi pengambilan foto lapangan pegawai. Ketuk pin pada peta untuk melihat pratinjau foto, nama pegawai, tujuan tugas, tautan Detail LHP, serta tombol buka langsung di Google Maps."
+            desc="Setiap titik (pin) berwarna menunjukkan lokasi foto lapangan pegawai. Ketuk pin untuk melihat pratinjau foto, nama pegawai, lokasi Desa/Kecamatan + akurasi GPS, tautan Detail LHP, serta tombol buka di Google Maps."
           />
           <StepItem
             num={3}
@@ -1780,12 +1773,12 @@ function UserGuidePdf() {
             "Tidak perlu sama sekali! Semua data foto, LHP, template form baru, maupun pembaruan fitur otomatis sinkron begitu aplikasi dibuka.",
           ],
           [
-            "7. Saat di desa tiba-tiba sinyal internet hilang, apa yang terjadi?",
-            "Akan tampil halaman informasi 'Koneksi Internet Terputus' dengan tombol Coba Muat Ulang. Anda tetap bisa memotret dengan kamera HP biasa terlebih dahulu, lalu melampirkannya lewat menu Galeri saat sinyal kembali.",
+            "7. Saat di desa sinyal internet hilang (blank spot), apakah masih bisa foto?",
+            "Bisa! Selama aplikasi sudah terbuka di Beranda/Bank Foto, tekan 'Jepret Offline'. Foto + GPS satelit otomatis tersimpan aman di HP Anda. Begitu sinyal kembali, cukup tekan 'Sinkronkan Foto Sekarang' dalam 1 klik.",
           ],
           [
-            "8. Apakah foto dokumentasi dan tanda tangan saya aman di SIPANDU?",
-            "Ya, aman. Seluruh berkas tanda tangan dan foto dokumentasi bersifat privat dan hanya dapat dibuka oleh pemilik akun serta pengawas yang berwenang setelah login.",
+            "8. Kenapa di bawah foto LHP hanya muncul jam & tanggal tanpa nama desa?",
+            "Hal itu terjadi jika foto diambil dari galeri tanpa metadata GPS, atau saat memotret akurasi GPS terlalu kasar (> 500 meter, misal di dalam gedung) sehingga sistem sengaja tidak mencetak desa agar tidak salah wilayah.",
           ],
         ].map(([q, a], i) => (
           <View key={i} style={styles.faqCard}>

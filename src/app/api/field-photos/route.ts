@@ -1,15 +1,30 @@
 import { NextResponse } from "next/server";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { fieldPhotos, lhps } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { validateImageMagicBytes } from "@/lib/security";
 import { uploadMediaFile } from "@/lib/storage";
+import { resolvePhotoLocationLabel } from "@/lib/reverse-geocode";
 
-export async function GET() {
+export async function GET(req: Request) {
   const currentUser = await getCurrentUser();
   if (!currentUser) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { searchParams } = new URL(req.url);
+  if (searchParams.get("summaryOnly") === "1") {
+    const [row] = await db
+      .select({ unusedCount: sql<number>`count(*)::int` })
+      .from(fieldPhotos)
+      .where(
+        and(
+          eq(fieldPhotos.userId, currentUser.id),
+          isNull(fieldPhotos.usedInLhpId)
+        )
+      );
+    return NextResponse.json({ unusedCount: row?.unusedCount ?? 0 });
   }
 
   const rows = await db
@@ -21,6 +36,7 @@ export async function GET() {
       latitude: fieldPhotos.latitude,
       longitude: fieldPhotos.longitude,
       accuracyMeters: fieldPhotos.accuracyMeters,
+      locationLabel: fieldPhotos.locationLabel,
       capturedAt: fieldPhotos.capturedAt,
       exifDevice: fieldPhotos.exifDevice,
       usedInLhpId: fieldPhotos.usedInLhpId,
@@ -111,12 +127,21 @@ export async function POST(req: Request) {
       }
     }
 
-    const uploaded = await uploadMediaFile(
-      buffer,
-      "lhp-photos",
-      verifiedImage.contentType,
-      verifiedImage.ext
-    );
+    const validAccuracy =
+      accuracyMeters !== null && !Number.isNaN(accuracyMeters)
+        ? accuracyMeters
+        : null;
+
+    // Jalankan upload storage & reverse geocoding secara PARALEL agar tidak menambah waktu tunggu
+    const [uploaded, locationLabel] = await Promise.all([
+      uploadMediaFile(
+        buffer,
+        "lhp-photos",
+        verifiedImage.contentType,
+        verifiedImage.ext
+      ),
+      resolvePhotoLocationLabel(validLat, validLng, validAccuracy),
+    ]);
 
     const [created] = await db
       .insert(fieldPhotos)
@@ -127,10 +152,8 @@ export async function POST(req: Request) {
         note,
         latitude: validLat,
         longitude: validLng,
-        accuracyMeters:
-          accuracyMeters !== null && !Number.isNaN(accuracyMeters)
-            ? accuracyMeters
-            : null,
+        accuracyMeters: validAccuracy,
+        locationLabel,
         capturedAt,
         exifDevice,
       })

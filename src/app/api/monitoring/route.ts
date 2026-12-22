@@ -147,6 +147,8 @@ export async function GET(req: Request) {
         gpsStatus: p.gpsStatus,
         latitude: p.latitude as number,
         longitude: p.longitude as number,
+        accuracyMeters: p.accuracyMeters,
+        locationLabel: p.locationLabel,
         capturedAt: p.capturedAt,
         exifDevice: p.exifDevice,
       }))

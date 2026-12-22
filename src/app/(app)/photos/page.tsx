@@ -1,16 +1,20 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
+  AlertTriangle,
   Camera,
   Check,
   CheckCircle2,
+  CloudUpload,
   FilePlus2,
   Images,
   Loader2,
+  MapPin,
   Trash2,
+  WifiOff,
 } from "lucide-react";
 import { LiveCameraModal } from "@/components/LiveCameraModal";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -20,6 +24,18 @@ import {
   processPhotoBeforeUpload,
   type ExtractedPhotoPayload,
 } from "@/lib/photo-client";
+import {
+  enqueueOfflinePhoto,
+  listOfflinePhotos,
+  removeOfflinePhoto,
+  syncOfflinePhotos,
+  type OfflineQueuedPhoto,
+} from "@/lib/offline-photo-queue";
+import {
+  formatPhotoStamp,
+  isGpsAccurateForLabel,
+  MAX_ACCURATE_GPS_METERS,
+} from "@/lib/photo-stamp";
 import { formatIndonesianDateTime } from "@/lib/utils";
 
 interface FieldPhotoItem {
@@ -29,6 +45,7 @@ interface FieldPhotoItem {
   latitude: number | null;
   longitude: number | null;
   accuracyMeters: number | null;
+  locationLabel?: string | null;
   capturedAt: string;
   exifDevice: string | null;
   usedInLhpId: string | null;
@@ -43,6 +60,20 @@ function getWibDateString(isoDate: string): string {
   return wib.toISOString().slice(0, 10);
 }
 
+function OfflinePhotoThumb({ blob }: { blob: Blob }) {
+  const url = useMemo(() => URL.createObjectURL(blob), [blob]);
+  useEffect(() => {
+    return () => URL.revokeObjectURL(url);
+  }, [url]);
+  return (
+    <img
+      src={url}
+      alt="Foto antrean offline"
+      className="w-16 h-16 rounded-xl object-cover shrink-0 bg-slate-200 border border-amber-200"
+    />
+  );
+}
+
 function BankFotoContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -50,6 +81,10 @@ function BankFotoContent() {
   const nativeCameraRef = useRef<HTMLInputElement | null>(null);
 
   const [photos, setPhotos] = useState<FieldPhotoItem[]>([]);
+  const [offlineQueue, setOfflineQueue] = useState<OfflineQueuedPhoto[]>([]);
+  const [isOffline, setIsOffline] = useState(false);
+  const [syncingOffline, setSyncingOffline] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [filter, setFilter] = useState<"ALL" | "UNUSED" | "USED">("ALL");
@@ -61,7 +96,12 @@ function BankFotoContent() {
     useState<FieldPhotoItem | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  async function loadPhotos() {
+  const refreshOfflineQueue = useCallback(async () => {
+    const queued = await listOfflinePhotos();
+    setOfflineQueue(queued);
+  }, []);
+
+  const loadPhotos = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch("/api/field-photos");
@@ -69,14 +109,43 @@ function BankFotoContent() {
         const data = await res.json();
         setPhotos(data.photos || []);
       }
+    } catch {
+      // Sedang offline — tetap tampilkan antrean offline
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
     loadPhotos();
-  }, []);
+    refreshOfflineQueue();
+  }, [loadPhotos, refreshOfflineQueue]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleOnline = () => {
+      setIsOffline(false);
+      refreshOfflineQueue().then(() => {
+        listOfflinePhotos().then((q) => {
+          if (q.length > 0) {
+            toast.info(
+              "Sinyal internet kembali!",
+              `${q.length} foto offline siap disinkronkan ke Bank Foto.`
+            );
+          }
+        });
+      });
+    };
+    const handleOffline = () => setIsOffline(true);
+
+    setIsOffline(!navigator.onLine);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, [refreshOfflineQueue, toast]);
 
   useEffect(() => {
     if (searchParams?.get("capture") === "1") {
@@ -84,11 +153,28 @@ function BankFotoContent() {
     }
   }, [searchParams]);
 
+  async function saveLocallyOffline(payload: ExtractedPhotoPayload) {
+    await enqueueOfflinePhoto(payload);
+    await refreshOfflineQueue();
+    setNotice(
+      "Sinyal sedang terputus — foto & koordinat GPS asli disimpan aman di HP Anda. Klik Sinkronkan saat sinyal kembali."
+    );
+    toast.info(
+      "Disimpan ke Antrean Offline",
+      "Foto & koordinat GPS aman di HP. Sinkronkan 1 klik saat sinyal kembali."
+    );
+  }
+
   async function saveToBank(payload: ExtractedPhotoPayload) {
     setUploading(true);
     setError("");
     setNotice("");
     try {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        await saveLocallyOffline(payload);
+        return;
+      }
+
       const fd = new FormData();
       fd.append("file", payload.file);
       if (payload.latitude !== null) fd.append("latitude", String(payload.latitude));
@@ -111,15 +197,69 @@ function BankFotoContent() {
         return;
       }
 
-      setNotice("Foto berhasil tersimpan ke Bank Foto Lapangan!");
+      const detectedLoc = data.photo?.locationLabel as string | null | undefined;
+      setNotice(
+        detectedLoc
+          ? `Foto berhasil tersimpan! Lokasi terdeteksi: ${detectedLoc}.`
+          : "Foto berhasil tersimpan ke Bank Foto Lapangan!"
+      );
       toast.success(
         "Foto tersimpan di Bank Foto!",
-        "Anda dapat melampirkannya ke LHP kapan saja."
+        detectedLoc
+          ? `Lokasi: ${detectedLoc}`
+          : "Anda dapat melampirkannya ke LHP kapan saja."
       );
       await loadPhotos();
+    } catch {
+      // Koneksi mendadak putus saat upload -> amankan ke IndexedDB offline queue
+      await saveLocallyOffline(payload);
     } finally {
       setUploading(false);
     }
+  }
+
+  async function handleSyncOfflineQueue() {
+    if (syncingOffline || offlineQueue.length === 0) return;
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      toast.error(
+        "Masih offline",
+        "Pastikan data seluler atau Wi-Fi sudah aktif sebelum menyinkronkan."
+      );
+      return;
+    }
+
+    setSyncingOffline(true);
+    setError("");
+    try {
+      const result = await syncOfflinePhotos();
+      await refreshOfflineQueue();
+      if (result.synced > 0) {
+        await loadPhotos();
+        toast.success(
+          `${result.synced} foto offline tersinkronkan!`,
+          "Nama desa, kecamatan, dan waktu foto sudah diproses otomatis."
+        );
+      }
+      if (result.unauthorized) {
+        toast.error(
+          "Sesi login berakhir",
+          "Silakan masuk kembali lalu lanjutkan sinkronisasi foto offline."
+        );
+      } else if (result.failed > 0) {
+        toast.error(
+          `${result.failed} foto belum terkirim`,
+          "Sinyal masih kurang stabil, silakan coba sinkronkan lagi."
+        );
+      }
+    } finally {
+      setSyncingOffline(false);
+    }
+  }
+
+  async function handleDeleteOfflineItem(id: string) {
+    await removeOfflinePhoto(id);
+    await refreshOfflineQueue();
+    toast.success("Foto offline dihapus", "Foto dihapus dari antrean lokal HP.");
   }
 
   async function handleNativeCameraFallback(files: File[]) {
@@ -222,7 +362,7 @@ function BankFotoContent() {
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
             Jepret foto dokumentasi kegiatan saat di lokasi dalam 5 detik tanpa
-            isi form dulu. Lengkapi LHP-nya nanti pas santai di HP atau laptop!
+            isi form dulu. Tetap bisa menjepret meski sedang tidak ada sinyal!
           </p>
         </div>
 
@@ -237,9 +377,96 @@ function BankFotoContent() {
           ) : (
             <Camera className="w-5 h-5" />
           )}
-          {uploading ? "Menyimpan..." : "Jepret Bukti Lapangan"}
+          {uploading
+            ? "Menyimpan..."
+            : isOffline
+              ? "Jepret Offline"
+              : "Jepret Bukti Lapangan"}
         </button>
       </div>
+
+      {/* Offline Status Pill */}
+      {isOffline && (
+        <div className="rounded-xl bg-amber-50 border border-amber-300 px-4 py-3 text-xs sm:text-sm text-amber-900 flex items-center gap-2.5">
+          <WifiOff className="w-4 h-4 shrink-0 text-amber-700" />
+          <span>
+            <strong>Mode Offline aktif:</strong> Anda tetap dapat menjepret foto
+            dengan GPS satelit. Foto tersimpan sementara di HP dan dapat
+            disinkronkan begitu sinyal kembali.
+          </span>
+        </div>
+      )}
+
+      {/* Antrean Foto Offline (IndexedDB) */}
+      {offlineQueue.length > 0 && (
+        <div className="rounded-2xl bg-amber-50/90 border-2 border-amber-300 p-4 sm:p-5 space-y-3 shadow-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2 text-sm font-bold text-amber-950">
+                <CloudUpload className="w-4 h-4 text-amber-700" />
+                Antrean Foto Offline ({offlineQueue.length} foto di HP)
+              </div>
+              <p className="text-xs text-amber-900/80 mt-0.5">
+                Foto ini dijepret saat sinyal terputus. Klik sinkronkan setelah
+                internet kembali agar masuk ke Bank Foto &amp; lokasi desa
+                terdeteksi otomatis.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={syncingOffline || isOffline}
+              onClick={handleSyncOfflineQueue}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-bold shadow-xs cursor-pointer shrink-0"
+            >
+              {syncingOffline ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <CloudUpload className="w-4 h-4" />
+              )}
+              {syncingOffline
+                ? "Menyinkronkan..."
+                : `Sinkronkan ${offlineQueue.length} Foto Sekarang`}
+            </button>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-2.5">
+            {offlineQueue.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center gap-3 rounded-xl bg-white border border-amber-200 p-2.5"
+              >
+                <OfflinePhotoThumb blob={item.blob} />
+                <div className="min-w-0 flex-1 space-y-0.5 text-xs">
+                  <div className="font-bold text-slate-900 truncate">
+                    {formatIndonesianDateTime(item.capturedAt)}
+                  </div>
+                  {item.latitude !== null && item.longitude !== null ? (
+                    <div className="text-[11px] text-emerald-700 font-medium flex items-center gap-1">
+                      <MapPin className="w-3 h-3 shrink-0" />
+                      GPS tersimpan
+                      {item.accuracyMeters
+                        ? ` (±${Math.round(item.accuracyMeters)}m)`
+                        : ""}
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-slate-500">
+                      Tanpa GPS (hanya waktu tersimpan)
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteOfflineItem(item.id)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 cursor-pointer shrink-0"
+                  title="Hapus dari antrean offline"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {notice && (
         <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800 flex items-center gap-2">
@@ -319,6 +546,10 @@ function BankFotoContent() {
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {filtered.map((item) => {
             const isSelected = selectedIds.includes(item.id);
+            const stamp = formatPhotoStamp(item.locationLabel, item.capturedAt);
+            const hasCoords = item.latitude !== null && item.longitude !== null;
+            const accurateEnough = isGpsAccurateForLabel(item.accuracyMeters);
+
             return (
               <div
                 key={item.id}
@@ -360,26 +591,46 @@ function BankFotoContent() {
                 </div>
 
                 <div className="p-3.5 space-y-2 flex-1 flex flex-col justify-between text-xs">
-                  <div className="space-y-1">
-                    <div className="font-bold text-slate-900">
-                      {formatIndonesianDateTime(item.capturedAt)}
-                    </div>
-                    {item.usedInLhpId ? (
-                      <div className="pt-1">
-                        <Link
-                          href={`/lhp/${item.usedInLhpId}`}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-100"
-                        >
-                          Sudah dipakai di LHP: {item.usedLhpDestination}
-                        </Link>
-                      </div>
-                    ) : (
-                      <div className="pt-1">
-                        <span className="inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                          Belum dipakai di LHP
-                        </span>
+                  <div className="space-y-1.5">
+                    {stamp && (
+                      <div className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5 text-[11px] font-medium text-slate-800 leading-snug">
+                        {stamp}
                       </div>
                     )}
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {hasCoords && accurateEnough ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                          <MapPin className="w-3 h-3" />
+                          GPS
+                          {item.accuracyMeters
+                            ? ` ±${Math.round(item.accuracyMeters)}m`
+                            : " Aktif"}
+                        </span>
+                      ) : hasCoords && !accurateEnough ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                          <AlertTriangle className="w-3 h-3" />
+                          GPS kasar (&gt;{MAX_ACCURATE_GPS_METERS}m)
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                          Tanpa GPS
+                        </span>
+                      )}
+
+                      {item.usedInLhpId ? (
+                        <Link
+                          href={`/lhp/${item.usedInLhpId}`}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-100 truncate max-w-full"
+                        >
+                          Dipakai: {item.usedLhpDestination}
+                        </Link>
+                      ) : (
+                        <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                          Belum dipakai
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="pt-2 border-t border-slate-100 flex items-center gap-2">

@@ -32,26 +32,40 @@ export async function GET() {
 
   const isAdmin = currentUser.role === "ADMIN";
 
-  const allTeams = await db
-    .select({
-      id: teams.id,
-      code: teams.code,
-      name: teams.name,
-      defaultPerihal: teams.defaultPerihal,
-      description: teams.description,
-      color: teams.color,
-      formType: teams.formType,
-      formTemplateId: teams.formTemplateId,
-      formTemplateName: formTemplates.name,
-      linkedSchema: formTemplates.schema,
-      legacySchema: teams.formSchema,
-      isActive: teams.isActive,
-      createdAt: teams.createdAt,
-      updatedAt: teams.updatedAt,
-    })
-    .from(teams)
-    .leftJoin(formTemplates, eq(teams.formTemplateId, formTemplates.id))
-    .orderBy(asc(teams.name));
+  const [allTeams, members] = await Promise.all([
+    db
+      .select({
+        id: teams.id,
+        code: teams.code,
+        name: teams.name,
+        defaultPerihal: teams.defaultPerihal,
+        description: teams.description,
+        color: teams.color,
+        formType: teams.formType,
+        formTemplateId: teams.formTemplateId,
+        formTemplateName: formTemplates.name,
+        linkedSchema: formTemplates.schema,
+        legacySchema: teams.formSchema,
+        isActive: teams.isActive,
+        createdAt: teams.createdAt,
+        updatedAt: teams.updatedAt,
+      })
+      .from(teams)
+      .leftJoin(formTemplates, eq(teams.formTemplateId, formTemplates.id))
+      .orderBy(asc(teams.name)),
+    isAdmin
+      ? db
+          .select({
+            teamId: teamMembers.teamId,
+            userId: teamMembers.userId,
+            teamRole: teamMembers.teamRole,
+            userName: users.name,
+            username: users.username,
+          })
+          .from(teamMembers)
+          .innerJoin(users, eq(teamMembers.userId, users.id))
+      : Promise.resolve([]),
+  ]);
 
   // Non-Admin hanya menerima tim aktif miliknya (atau semua tim aktif jika belum punya penugasan), tanpa daftar anggota tim lain
   if (!isAdmin) {
@@ -79,17 +93,6 @@ export async function GET() {
       })),
     });
   }
-
-  const members = await db
-    .select({
-      teamId: teamMembers.teamId,
-      userId: teamMembers.userId,
-      teamRole: teamMembers.teamRole,
-      userName: users.name,
-      username: users.username,
-    })
-    .from(teamMembers)
-    .innerJoin(users, eq(teamMembers.userId, users.id));
 
   const byTeam = new Map<string, typeof members>();
   for (const m of members) {

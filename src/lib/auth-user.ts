@@ -27,6 +27,7 @@ export interface CurrentUser {
 /**
  * Runtime-agnostic helper (aman dipakai di App Router maupun Pages Router API)
  * Memverifikasi JWT sesi, status aktif user, serta tokenVersion di database.
+ * Query user & memberships dijalankan PARALEL agar memangkas 50% latensi auth.
  */
 export async function getUserFromSessionToken(
   token: string | undefined
@@ -36,11 +37,36 @@ export async function getUserFromSessionToken(
   const payload = await verifySessionToken(token);
   if (!payload) return null;
 
-  const [user] = await db
-    .select()
-    .from(users)
-    .where(eq(users.id, payload.userId))
-    .limit(1);
+  const [[user], memberships] = await Promise.all([
+    db
+      .select({
+        id: users.id,
+        username: users.username,
+        name: users.name,
+        nip: users.nip,
+        jabatan: users.jabatan,
+        role: users.role,
+        signatureUrl: users.signatureUrl,
+        isActive: users.isActive,
+        tokenVersion: users.tokenVersion,
+      })
+      .from(users)
+      .where(eq(users.id, payload.userId))
+      .limit(1),
+    db
+      .select({
+        teamId: teams.id,
+        code: teams.code,
+        name: teams.name,
+        color: teams.color,
+        defaultPerihal: teams.defaultPerihal,
+        teamRole: teamMembers.teamRole,
+        isActive: teams.isActive,
+      })
+      .from(teamMembers)
+      .innerJoin(teams, eq(teamMembers.teamId, teams.id))
+      .where(eq(teamMembers.userId, payload.userId)),
+  ]);
 
   if (!user || !user.isActive) return null;
 
@@ -48,20 +74,6 @@ export async function getUserFromSessionToken(
   if (payloadTokenVersion !== user.tokenVersion) {
     return null;
   }
-
-  const memberships = await db
-    .select({
-      teamId: teams.id,
-      code: teams.code,
-      name: teams.name,
-      color: teams.color,
-      defaultPerihal: teams.defaultPerihal,
-      teamRole: teamMembers.teamRole,
-      isActive: teams.isActive,
-    })
-    .from(teamMembers)
-    .innerJoin(teams, eq(teamMembers.teamId, teams.id))
-    .where(eq(teamMembers.userId, user.id));
 
   const activeTeams = memberships
     .filter((m) => m.isActive)

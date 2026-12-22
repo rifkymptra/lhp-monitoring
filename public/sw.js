@@ -1,11 +1,12 @@
 /**
- * SIPANDU Service Worker (Minimal & Aman)
+ * SIPANDU Service Worker (Ringan & Aman)
  * - Mengaktifkan instalasi PWA penuh (WebAPK) di Android Chrome.
- * - TIDAK pernah meng-cache endpoint /api/* maupun halaman data sensitif pengguna.
- * - Menyediakan tampilan /offline.html yang ramah saat sinyal terputus di lapangan.
+ * - TIDAK pernah meng-cache endpoint /api/* maupun foto privat pengguna.
+ * - Meng-cache aset statis build (/_next/static/*) secara ringan agar kamera & antrean
+ *   Jepret Offline di halaman yang sudah terbuka tetap lancar saat sinyal hilang di lapangan.
  */
 
-const CACHE_NAME = "sipandu-shell-v2";
+const CACHE_NAME = "sipandu-shell-v3";
 const PRECACHE_URLS = [
   "/offline.html",
   "/icons/icon-192.png",
@@ -46,7 +47,25 @@ self.addEventListener("fetch", (event) => {
   // Jangan pernah intercept atau cache API / media privat
   if (url.pathname.startsWith("/api/")) return;
 
-  // Untuk navigasi halaman: selalu network-first, fallback ke /offline.html bila sinyal putus
+  // Cache-first ringan khusus aset JS/CSS immutable Next.js agar halaman aktif tetap mulus saat offline
+  if (url.pathname.startsWith("/_next/static/")) {
+    event.respondWith(
+      caches.match(request).then(
+        (cached) =>
+          cached ||
+          fetch(request).then((res) => {
+            if (res && res.status === 200) {
+              const copy = res.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+            }
+            return res;
+          })
+      )
+    );
+    return;
+  }
+
+  // Untuk navigasi halaman: network-first, fallback ke /offline.html bila sinyal putus
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request).catch(async () => {

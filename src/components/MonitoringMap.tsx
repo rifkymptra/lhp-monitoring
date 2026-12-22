@@ -16,6 +16,8 @@ export interface MapPinItem {
   gpsStatus: "VERIFIED" | "DATE_MISMATCH" | "NO_GPS";
   latitude: number;
   longitude: number;
+  accuracyMeters?: number | null;
+  locationLabel?: string | null;
   capturedAt: string | null;
   exifDevice: string | null;
 }
@@ -125,6 +127,18 @@ export function MonitoringMap({ pins }: { pins: MapPinItem[] }) {
       destEl.style.marginTop = "2px";
       destEl.textContent = `Tujuan: ${pin.destination}`;
       popupEl.appendChild(destEl);
+
+      if (pin.locationLabel) {
+        const locEl = document.createElement("div");
+        locEl.style.color = "#0369a1";
+        locEl.style.marginTop = "2px";
+        locEl.style.fontSize = "11px";
+        locEl.style.fontWeight = "600";
+        locEl.textContent = `Lokasi GPS: ${pin.locationLabel}${
+          pin.accuracyMeters ? ` (±${Math.round(pin.accuracyMeters)}m)` : ""
+        }`;
+        popupEl.appendChild(locEl);
+      }
 
       const statusEl = document.createElement("div");
       statusEl.style.marginTop = "4px";

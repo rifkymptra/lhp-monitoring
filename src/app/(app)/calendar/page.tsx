@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { formatIndonesianDate } from "@/lib/utils";
 import { DownloadButton } from "@/components/DownloadButton";
+import { useCurrentUser } from "@/components/AppShell";
 
 interface CalendarLhp {
   id: string;
@@ -78,13 +79,14 @@ const MONTH_NAMES = [
 const DAY_HEADERS = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
 
 export default function CalendarPage() {
+  const currentUser = useCurrentUser();
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1); // 1-12
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
   // Tab: Kalender Saya vs Kalender Tim (khusus Admin, Pimpinan, Ketua Tim)
-  const [canMonitor, setCanMonitor] = useState(false);
+  const canMonitor = Boolean(currentUser?.canMonitor);
   const [mode, setMode] = useState<"personal" | "team">("personal");
 
   // Data Kalender Saya
@@ -100,18 +102,6 @@ export default function CalendarPage() {
   const [loadingTeam, setLoadingTeam] = useState(false);
 
   const monthKey = `${year}-${String(month).padStart(2, "0")}`;
-
-  // Cek hak akses monitor (Admin / Pimpinan / Ketua Tim)
-  useEffect(() => {
-    fetch("/api/auth/me")
-      .then((r) => r.json())
-      .then((d) => {
-        if (d.user?.canMonitor) {
-          setCanMonitor(true);
-        }
-      })
-      .catch(() => {});
-  }, []);
 
   // Load Kalender Saya
   useEffect(() => {

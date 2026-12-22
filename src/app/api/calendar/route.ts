@@ -31,50 +31,51 @@ export async function GET(req: Request) {
   const lastDayDate = new Date(yearNum, monthNum, 0).getDate();
   const lastDay = `${yearNum}-${String(monthNum).padStart(2, "0")}-${String(lastDayDate).padStart(2, "0")}`;
 
-  const userLhps = await db
-    .select({
-      id: lhps.id,
-      taskDate: lhps.taskDate,
-      destination: lhps.destination,
-      perihal: lhps.perihal,
-      status: lhps.status,
-      teamId: lhps.teamId,
-      teamCode: teams.code,
-      teamName: teams.name,
-      teamColor: teams.color,
-    })
-    .from(lhps)
-    .innerJoin(teams, eq(lhps.teamId, teams.id))
-    .where(
-      and(
-        eq(lhps.userId, currentUser.id),
-        gte(lhps.taskDate, firstDay),
-        lte(lhps.taskDate, lastDay)
-      )
-    );
-
-  const allBlocks = await db
-    .select({
-      id: calendarBlocks.id,
-      title: calendarBlocks.title,
-      reason: calendarBlocks.reason,
-      startDate: calendarBlocks.startDate,
-      endDate: calendarBlocks.endDate,
-      scope: calendarBlocks.scope,
-      blockType: calendarBlocks.blockType,
-      teamId: calendarBlocks.teamId,
-      targetUserId: calendarBlocks.targetUserId,
-      teamCode: teams.code,
-      teamName: teams.name,
-    })
-    .from(calendarBlocks)
-    .leftJoin(teams, eq(calendarBlocks.teamId, teams.id))
-    .where(
-      and(
-        lte(calendarBlocks.startDate, lastDay),
-        gte(calendarBlocks.endDate, firstDay)
-      )
-    );
+  const [userLhps, allBlocks] = await Promise.all([
+    db
+      .select({
+        id: lhps.id,
+        taskDate: lhps.taskDate,
+        destination: lhps.destination,
+        perihal: lhps.perihal,
+        status: lhps.status,
+        teamId: lhps.teamId,
+        teamCode: teams.code,
+        teamName: teams.name,
+        teamColor: teams.color,
+      })
+      .from(lhps)
+      .innerJoin(teams, eq(lhps.teamId, teams.id))
+      .where(
+        and(
+          eq(lhps.userId, currentUser.id),
+          gte(lhps.taskDate, firstDay),
+          lte(lhps.taskDate, lastDay)
+        )
+      ),
+    db
+      .select({
+        id: calendarBlocks.id,
+        title: calendarBlocks.title,
+        reason: calendarBlocks.reason,
+        startDate: calendarBlocks.startDate,
+        endDate: calendarBlocks.endDate,
+        scope: calendarBlocks.scope,
+        blockType: calendarBlocks.blockType,
+        teamId: calendarBlocks.teamId,
+        targetUserId: calendarBlocks.targetUserId,
+        teamCode: teams.code,
+        teamName: teams.name,
+      })
+      .from(calendarBlocks)
+      .leftJoin(teams, eq(calendarBlocks.teamId, teams.id))
+      .where(
+        and(
+          lte(calendarBlocks.startDate, lastDay),
+          gte(calendarBlocks.endDate, firstDay)
+        )
+      ),
+  ]);
 
   const blockIds = allBlocks.map((b) => b.id);
   const blockUserRows =

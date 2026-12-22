@@ -24,6 +24,7 @@ import {
 import { formatIndonesianDate } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DownloadButton } from "@/components/DownloadButton";
+import { useCurrentUser } from "@/components/AppShell";
 import { useToast } from "@/components/ToastProvider";
 import { downloadFileFromPostSafely } from "@/lib/download-client";
 
@@ -68,12 +69,15 @@ interface TeamLhpItem {
 
 function RekapContent() {
   const toast = useToast();
+  const currentUser = useCurrentUser();
   const searchParams = useSearchParams();
   const initialTab = searchParams?.get("tab") === "tim" ? "tim" : "saya";
   const initialStatusParam = (searchParams?.get("status") || "").toUpperCase();
 
-  const [canMonitor, setCanMonitor] = useState(false);
-  const [activeTab, setActiveTab] = useState<"saya" | "tim">(initialTab);
+  const canMonitor = Boolean(currentUser?.canMonitor);
+  const [activeTab, setActiveTab] = useState<"saya" | "tim">(
+    initialTab === "tim" && canMonitor ? "tim" : "saya"
+  );
 
   // ===== TAB 1: LHP SAYA =====
   const [myLhps, setMyLhps] = useState<MyLhpItem[]>([]);
@@ -125,19 +129,12 @@ function RekapContent() {
     null
   );
 
-  // Cek role pengguna sekali saat mount
+  // Sinkronkan tab jika user tidak punya izin monitor
   useEffect(() => {
-    fetch("/api/auth/me")
-      .then((r) => (r.ok ? r.json() : {}))
-      .then((data: { user?: { canMonitor?: boolean } }) => {
-        const allowed = Boolean(data.user?.canMonitor);
-        setCanMonitor(allowed);
-        if (!allowed && activeTab === "tim") {
-          setActiveTab("saya");
-        }
-      })
-      .catch(() => {});
-  }, [activeTab]);
+    if (!canMonitor && activeTab === "tim") {
+      setActiveTab("saya");
+    }
+  }, [canMonitor, activeTab]);
 
   // Debounce search LHP Saya
   useEffect(() => {

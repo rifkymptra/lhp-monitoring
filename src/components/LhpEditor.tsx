@@ -33,6 +33,7 @@ import {
 import { LiveCameraModal } from "@/components/LiveCameraModal";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DownloadButton } from "@/components/DownloadButton";
+import { useCurrentUser } from "@/components/AppShell";
 import { useToast } from "@/components/ToastProvider";
 import { SpkrtFormSection } from "@/components/SpkrtFormSection";
 import { CustomFormSection } from "@/components/CustomFormSection";
@@ -49,6 +50,11 @@ import {
   type CustomFormValues,
 } from "@/lib/custom-form";
 import { formatIndonesianDateTime, getTodayWib } from "@/lib/utils";
+import {
+  formatPhotoStamp,
+  isGpsAccurateForLabel,
+  MAX_ACCURATE_GPS_METERS,
+} from "@/lib/photo-stamp";
 
 interface TeamOption {
   id: string;
@@ -68,6 +74,7 @@ interface SavedPhoto {
   latitude: number | null;
   longitude: number | null;
   accuracyMeters: number | null;
+  locationLabel?: string | null;
   capturedAt: string | null;
   exifDevice: string | null;
   gpsStatus: "VERIFIED" | "DATE_MISMATCH" | "NO_GPS";
@@ -86,6 +93,7 @@ interface BankPhotoOption {
   latitude: number | null;
   longitude: number | null;
   accuracyMeters: number | null;
+  locationLabel?: string | null;
   capturedAt: string;
   exifDevice: string | null;
   usedInLhpId: string | null;
@@ -118,7 +126,7 @@ export function LhpEditor({
   defaultTeamId,
   initialBankPhotoIds,
   readOnly = false,
-  showGpsInfo = false,
+  showGpsInfo = true,
   justSaved,
 }: {
   initialLhp?: InitialLhp;
@@ -131,6 +139,7 @@ export function LhpEditor({
 }) {
   const router = useRouter();
   const toast = useToast();
+  const currentUser = useCurrentUser();
   const isEditing = Boolean(initialLhp);
   const nativeCameraInputRef = useRef<HTMLInputElement | null>(null);
   const exportSectionRef = useRef<HTMLDivElement | null>(null);
@@ -139,7 +148,9 @@ export function LhpEditor({
   );
 
   const [teams, setTeams] = useState<TeamOption[]>([]);
-  const [hasSignature, setHasSignature] = useState<boolean>(true);
+  const [hasSignature, setHasSignature] = useState<boolean>(
+    currentUser ? Boolean(currentUser.signatureUrl) : true
+  );
   const [teamId, setTeamId] = useState(
     initialLhp?.teamId || defaultTeamId || ""
   );
@@ -241,26 +252,23 @@ export function LhpEditor({
     setTimeout(() => setHighlightExport(false), 2600);
   }
 
-  // Load teams, signature status & Bank Foto Lapangan
+  // Load teams & Bank Foto Lapangan (data user sudah tersedia 0ms dari AppShell context!)
   useEffect(() => {
+    if (currentUser) {
+      setHasSignature(Boolean(currentUser.signatureUrl));
+      setSpkrtForm((prev) => ({
+        ...prev,
+        pmlName: prev.pmlName || currentUser.name || "",
+        pmlCode: prev.pmlCode || currentUser.nip || "",
+      }));
+    }
+
     Promise.all([
-      fetch("/api/auth/me").then((r) => r.json()),
       fetch("/api/admin/teams").then((r) => r.json()),
       readOnly
         ? Promise.resolve({ photos: [] })
         : fetch("/api/field-photos").then((r) => (r.ok ? r.json() : { photos: [] })),
-    ]).then(([meData, teamsData, bankData]) => {
-      const user = meData.user;
-      if (user) {
-        setHasSignature(Boolean(user.signatureUrl));
-        // Auto-isi P.12 Pengawas (PML) dari profil jika masih kosong
-        setSpkrtForm((prev) => ({
-          ...prev,
-          pmlName: prev.pmlName || user.name || "",
-          pmlCode: prev.pmlCode || user.nip || "",
-        }));
-      }
-
+    ]).then(([teamsData, bankData]) => {
       const loadedBank: BankPhotoOption[] = bankData.photos || [];
       setBankPhotos(loadedBank);
       if (!initialLhp && initialBankPhotoIds && initialBankPhotoIds.length > 0) {
@@ -276,7 +284,7 @@ export function LhpEditor({
         (t: TeamOption & { isActive?: boolean }) => t.isActive !== false
       );
       const userTeamIds = new Set(
-        (user?.teams || []).map((t: { teamId: string }) => t.teamId)
+        (currentUser?.teams || []).map((t) => t.teamId)
       );
       const preferredTeams =
         userTeamIds.size > 0
@@ -297,7 +305,7 @@ export function LhpEditor({
         }
       }
     });
-  }, [initialLhp, defaultTeamId, initialBankPhotoIds, readOnly]);
+  }, [currentUser, initialLhp, defaultTeamId, initialBankPhotoIds, readOnly]);
 
   // Live validasi tanggal terhadap aturan 1 hari = 1 LHP & penandaan Admin
   useEffect(() => {
@@ -910,6 +918,11 @@ export function LhpEditor({
                           <div className="text-[11px] font-bold text-slate-800 truncate">
                             {formatIndonesianDateTime(bp.capturedAt)}
                           </div>
+                          {bp.locationLabel && (
+                            <div className="text-[10px] text-sky-700 font-medium truncate">
+                              {bp.locationLabel}
+                            </div>
+                          )}
                           <div className="text-[10px] text-slate-500 truncate">
                             {bp.usedInLhpId
                               ? "Sudah pernah dipakai"
@@ -1303,12 +1316,29 @@ export function LhpEditor({
                   )}
                 </div>
                 <div className="p-3 space-y-1.5 text-xs">
+                  {(() => {
+                    const stamp = formatPhotoStamp(
+                      photo.locationLabel,
+                      photo.capturedAt
+                    );
+                    return stamp ? (
+                      <div className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5 text-[11px] text-slate-800 font-medium leading-snug">
+                        <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400 block mb-0.5">
+                          Teks tercetak di bawah foto LHP:
+                        </span>
+                        {stamp}
+                      </div>
+                    ) : null;
+                  })()}
                   {showGpsInfo && (
                     <>
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
                         {photo.gpsStatus === "VERIFIED" ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold bg-emerald-100 text-emerald-800">
                             <MapPin className="w-3 h-3" /> GPS Terverifikasi
+                            {photo.accuracyMeters
+                              ? ` (±${Math.round(photo.accuracyMeters)}m)`
+                              : ""}
                           </span>
                         ) : photo.gpsStatus === "DATE_MISMATCH" ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold bg-amber-100 text-amber-800">
@@ -1374,10 +1404,18 @@ export function LhpEditor({
                     Dari Bank Foto Lapangan
                   </span>
                 </div>
-                <div className="p-3 space-y-1 text-xs">
-                  <div className="text-[11px] text-slate-600 font-medium">
-                    Waktu foto: {formatIndonesianDateTime(bp.capturedAt)}
-                  </div>
+                <div className="p-3 space-y-1.5 text-xs">
+                  {(() => {
+                    const stamp = formatPhotoStamp(
+                      bp.locationLabel,
+                      bp.capturedAt
+                    );
+                    return stamp ? (
+                      <div className="rounded-lg bg-white border border-emerald-200 px-2.5 py-1.5 text-[11px] text-slate-800 font-medium leading-snug">
+                        {stamp}
+                      </div>
+                    ) : null;
+                  })()}
                   <div className="text-[11px] text-emerald-700 font-medium">
                     Akan langsung dilampirkan saat Anda klik Simpan.
                   </div>
@@ -1408,12 +1446,37 @@ export function LhpEditor({
                     {p.originalSizeKb}KB → {p.compressedSizeKb}KB
                   </span>
                 </div>
-                <div className="p-3 space-y-1 text-xs">
+                <div className="p-3 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    {p.latitude !== null && p.longitude !== null ? (
+                      isGpsAccurateForLabel(p.accuracyMeters) ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold bg-emerald-100 text-emerald-800">
+                          <MapPin className="w-3 h-3" /> GPS Terkunci
+                          {p.accuracyMeters
+                            ? ` (±${Math.round(p.accuracyMeters)}m)`
+                            : ""}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold bg-amber-100 text-amber-800">
+                          <AlertTriangle className="w-3 h-3" /> Akurasi kasar
+                          (&gt;{MAX_ACCURATE_GPS_METERS}m)
+                        </span>
+                      )
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold bg-slate-200 text-slate-700">
+                        Tanpa GPS (cetak waktu saja)
+                      </span>
+                    )}
+                  </div>
                   <div className="text-[11px] text-slate-600 font-medium">
                     Waktu foto: {formatIndonesianDateTime(p.capturedAt)}
                   </div>
                   <div className="text-[11px] text-sky-700 font-medium">
-                    Siap diunggah saat Anda klik Simpan.
+                    {p.latitude !== null &&
+                    p.longitude !== null &&
+                    isGpsAccurateForLabel(p.accuracyMeters)
+                      ? "Nama Desa & Kecamatan akan terdeteksi otomatis saat Simpan."
+                      : "Siap diunggah saat Anda klik Simpan."}
                   </div>
                 </div>
               </div>

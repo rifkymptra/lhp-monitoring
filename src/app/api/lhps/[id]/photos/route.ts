@@ -6,6 +6,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { evaluateGpsStatus } from "@/lib/calendar-rules";
 import { isValidUuid, validateImageMagicBytes } from "@/lib/security";
 import { uploadMediaFile } from "@/lib/storage";
+import { resolvePhotoLocationLabel } from "@/lib/reverse-geocode";
 
 export async function POST(
   req: Request,
@@ -110,17 +111,25 @@ export async function POST(
       taskDate: lhp.taskDate,
     });
 
-    const uploaded = await uploadMediaFile(
-      buffer,
-      "lhp-photos",
-      verifiedImage.contentType,
-      verifiedImage.ext
-    );
+    const validAccuracy =
+      accuracyMeters !== null && !Number.isNaN(accuracyMeters)
+        ? accuracyMeters
+        : null;
 
-    const existingPhotos = await db
-      .select({ id: lhpPhotos.id })
-      .from(lhpPhotos)
-      .where(eq(lhpPhotos.lhpId, lhpId));
+    // Upload media, reverse geocoding, dan cek urutan foto secara PARALEL agar tetap cepat
+    const [uploaded, locationLabel, existingPhotos] = await Promise.all([
+      uploadMediaFile(
+        buffer,
+        "lhp-photos",
+        verifiedImage.contentType,
+        verifiedImage.ext
+      ),
+      resolvePhotoLocationLabel(validLat, validLng, validAccuracy),
+      db
+        .select({ id: lhpPhotos.id })
+        .from(lhpPhotos)
+        .where(eq(lhpPhotos.lhpId, lhpId)),
+    ]);
 
     const [created] = await db
       .insert(lhpPhotos)
@@ -132,10 +141,8 @@ export async function POST(
         source,
         latitude: validLat,
         longitude: validLng,
-        accuracyMeters:
-          accuracyMeters !== null && !Number.isNaN(accuracyMeters)
-            ? accuracyMeters
-            : null,
+        accuracyMeters: validAccuracy,
+        locationLabel,
         capturedAt,
         exifDevice,
         gpsStatus,

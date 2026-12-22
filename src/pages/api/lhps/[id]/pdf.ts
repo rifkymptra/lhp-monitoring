@@ -87,6 +87,8 @@ export default async function handler(
         .select({
           imageUrl: lhpPhotos.imageUrl,
           caption: lhpPhotos.caption,
+          locationLabel: lhpPhotos.locationLabel,
+          capturedAt: lhpPhotos.capturedAt,
         })
         .from(lhpPhotos)
         .where(eq(lhpPhotos.lhpId, id))

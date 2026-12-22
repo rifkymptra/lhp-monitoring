@@ -106,6 +106,8 @@ export async function loadAuthorizedBatchLhps(
       lhpId: lhpPhotos.lhpId,
       imageUrl: lhpPhotos.imageUrl,
       caption: lhpPhotos.caption,
+      locationLabel: lhpPhotos.locationLabel,
+      capturedAt: lhpPhotos.capturedAt,
       sortOrder: lhpPhotos.sortOrder,
     })
     .from(lhpPhotos)
@@ -114,11 +116,21 @@ export async function loadAuthorizedBatchLhps(
 
   const photosByLhp = new Map<
     string,
-    Array<{ imageUrl: string; caption: string | null }>
+    Array<{
+      imageUrl: string;
+      caption: string | null;
+      locationLabel: string | null;
+      capturedAt: Date | null;
+    }>
   >();
   for (const p of allPhotos) {
     const arr = photosByLhp.get(p.lhpId) || [];
-    arr.push({ imageUrl: p.imageUrl, caption: p.caption });
+    arr.push({
+      imageUrl: p.imageUrl,
+      caption: p.caption,
+      locationLabel: p.locationLabel,
+      capturedAt: p.capturedAt,
+    });
     photosByLhp.set(p.lhpId, arr);
   }
 

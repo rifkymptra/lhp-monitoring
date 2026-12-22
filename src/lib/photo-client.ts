@@ -88,7 +88,7 @@ export function getLiveBrowserGps(timeoutMs = 12000): Promise<LiveGpsResult> {
       {
         enableHighAccuracy: true,
         timeout: timeoutMs,
-        maximumAge: 20000,
+        maximumAge: 0,
       }
     );
   });

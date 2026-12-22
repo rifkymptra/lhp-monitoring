@@ -30,6 +30,33 @@ export async function GET(req: Request) {
   }
 
   const { searchParams } = new URL(req.url);
+
+  // Fast-path khusus Beranda: 1 query SQL ringan tanpa fetch foto/pagination
+  if (searchParams.get("summaryOnly") === "1") {
+    const counts = await db
+      .select({
+        status: lhps.status,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(lhps)
+      .where(eq(lhps.userId, currentUser.id))
+      .groupBy(lhps.status);
+
+    let finalCount = 0;
+    let draftCount = 0;
+    for (const c of counts) {
+      if (c.status === "FINAL") finalCount = c.count;
+      else if (c.status === "DRAFT") draftCount = c.count;
+    }
+    return NextResponse.json({
+      summary: {
+        total: finalCount + draftCount,
+        final: finalCount,
+        draft: draftCount,
+      },
+    });
+  }
+
   const page = Math.max(1, Number(searchParams.get("page")) || 1);
   const pageSize = Math.min(
     50,
@@ -40,57 +67,7 @@ export async function GET(req: Request) {
   const monthFilter = searchParams.get("month") || "";
   const search = (searchParams.get("search") || "").trim();
 
-  // 1. Hitung ringkasan KPI keseluruhan milik user (tanpa dipotong pagination)
-  const allUserLhps = await db
-    .select({
-      id: lhps.id,
-      status: lhps.status,
-      teamId: lhps.teamId,
-      teamCode: teams.code,
-      teamName: teams.name,
-    })
-    .from(lhps)
-    .innerJoin(teams, eq(lhps.teamId, teams.id))
-    .where(eq(lhps.userId, currentUser.id));
-
-  const allIds = allUserLhps.map((r) => r.id);
-  const verifiedPhotos =
-    allIds.length > 0
-      ? await db
-          .select({ lhpId: lhpPhotos.lhpId })
-          .from(lhpPhotos)
-          .where(
-            and(
-              inArray(lhpPhotos.lhpId, allIds),
-              eq(lhpPhotos.gpsStatus, "VERIFIED")
-            )
-          )
-      : [];
-  const verifiedLhpIds = new Set(verifiedPhotos.map((p) => p.lhpId));
-
-  const summary = {
-    total: allUserLhps.length,
-    final: allUserLhps.filter((l) => l.status === "FINAL").length,
-    draft: allUserLhps.filter((l) => l.status === "DRAFT").length,
-    verified: allUserLhps.filter((l) => verifiedLhpIds.has(l.id)).length,
-  };
-
-  // Daftar tim unik yang pernah digunakan user (untuk dropdown filter Beranda)
-  const usedTeamsMap = new Map<
-    string,
-    { id: string; code: string; name: string }
-  >();
-  for (const r of allUserLhps) {
-    if (!usedTeamsMap.has(r.teamId)) {
-      usedTeamsMap.set(r.teamId, {
-        id: r.teamId,
-        code: r.teamCode,
-        name: r.teamName,
-      });
-    }
-  }
-
-  // 2. Bangun kondisi filter untuk query paginated
+  // Bangun kondisi filter terlebih dahulu agar seluruh query independen bisa jalan PARALEL
   const conditions = [eq(lhps.userId, currentUser.id)];
 
   if (statusFilter === "DRAFT" || statusFilter === "FINAL") {
@@ -121,61 +98,139 @@ export async function GET(req: Request) {
   }
 
   const whereClause = and(...conditions);
+  const requestedOffset = (page - 1) * pageSize;
 
-  // Hitung total baris setelah filter
-  const [countRow] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(lhps)
-    .innerJoin(teams, eq(lhps.teamId, teams.id))
-    .where(whereClause);
+  // Batch 1 (PARALEL): ringkasan user + total filter + daftar ID filter + baris halaman saat ini
+  const [allUserLhps, countRows, filteredIdRows, initialRows] =
+    await Promise.all([
+      db
+        .select({
+          id: lhps.id,
+          status: lhps.status,
+          teamId: lhps.teamId,
+          teamCode: teams.code,
+          teamName: teams.name,
+        })
+        .from(lhps)
+        .innerJoin(teams, eq(lhps.teamId, teams.id))
+        .where(eq(lhps.userId, currentUser.id)),
+      db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(lhps)
+        .innerJoin(teams, eq(lhps.teamId, teams.id))
+        .where(whereClause),
+      db
+        .select({ id: lhps.id })
+        .from(lhps)
+        .innerJoin(teams, eq(lhps.teamId, teams.id))
+        .where(whereClause)
+        .orderBy(lhps.taskDate, lhps.createdAt)
+        .limit(25),
+      db
+        .select({
+          id: lhps.id,
+          teamId: lhps.teamId,
+          teamCode: teams.code,
+          teamName: teams.name,
+          teamColor: teams.color,
+          teamFormType: teams.formType,
+          taskDate: lhps.taskDate,
+          destination: lhps.destination,
+          perihal: lhps.perihal,
+          reportContent: lhps.reportContent,
+          formData: lhps.formData,
+          status: lhps.status,
+          createdAt: lhps.createdAt,
+          updatedAt: lhps.updatedAt,
+        })
+        .from(lhps)
+        .innerJoin(teams, eq(lhps.teamId, teams.id))
+        .where(whereClause)
+        .orderBy(desc(lhps.taskDate), desc(lhps.createdAt))
+        .limit(pageSize)
+        .offset(requestedOffset),
+    ]);
 
-  const totalFiltered = countRow?.count ?? 0;
-
-  // Ambil daftar ID hasil filter (urut tanggal menaik, maks 25) untuk fitur "Pilih Semua Hasil Filter" ekspor gabungan
-  const filteredIdRows = await db
-    .select({ id: lhps.id })
-    .from(lhps)
-    .innerJoin(teams, eq(lhps.teamId, teams.id))
-    .where(whereClause)
-    .orderBy(lhps.taskDate, lhps.createdAt)
-    .limit(25);
+  const totalFiltered = countRows[0]?.count ?? 0;
   const filteredIds = filteredIdRows.map((r) => r.id);
   const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
   const safePage = Math.min(page, totalPages);
-  const offset = (safePage - 1) * pageSize;
 
-  const rows = await db
-    .select({
-      id: lhps.id,
-      teamId: lhps.teamId,
-      teamCode: teams.code,
-      teamName: teams.name,
-      teamColor: teams.color,
-      teamFormType: teams.formType,
-      taskDate: lhps.taskDate,
-      destination: lhps.destination,
-      perihal: lhps.perihal,
-      reportContent: lhps.reportContent,
-      formData: lhps.formData,
-      status: lhps.status,
-      createdAt: lhps.createdAt,
-      updatedAt: lhps.updatedAt,
-    })
-    .from(lhps)
-    .innerJoin(teams, eq(lhps.teamId, teams.id))
-    .where(whereClause)
-    .orderBy(desc(lhps.taskDate), desc(lhps.createdAt))
-    .limit(pageSize)
-    .offset(offset);
+  // Jika user meminta halaman melebihi totalPages (mis. setelah menghapus item terakhir), ambil halaman valid
+  const rows =
+    safePage === page
+      ? initialRows
+      : await db
+          .select({
+            id: lhps.id,
+            teamId: lhps.teamId,
+            teamCode: teams.code,
+            teamName: teams.name,
+            teamColor: teams.color,
+            teamFormType: teams.formType,
+            taskDate: lhps.taskDate,
+            destination: lhps.destination,
+            perihal: lhps.perihal,
+            reportContent: lhps.reportContent,
+            formData: lhps.formData,
+            status: lhps.status,
+            createdAt: lhps.createdAt,
+            updatedAt: lhps.updatedAt,
+          })
+          .from(lhps)
+          .innerJoin(teams, eq(lhps.teamId, teams.id))
+          .where(whereClause)
+          .orderBy(desc(lhps.taskDate), desc(lhps.createdAt))
+          .limit(pageSize)
+          .offset((safePage - 1) * pageSize);
 
+  const allIds = allUserLhps.map((r) => r.id);
   const lhpIds = rows.map((r) => r.id);
-  const photos =
+
+  // Batch 2 (PARALEL): status GPS terverifikasi + foto halaman saat ini
+  const [verifiedPhotos, photos] = await Promise.all([
+    allIds.length > 0
+      ? db
+          .select({ lhpId: lhpPhotos.lhpId })
+          .from(lhpPhotos)
+          .where(
+            and(
+              inArray(lhpPhotos.lhpId, allIds),
+              eq(lhpPhotos.gpsStatus, "VERIFIED")
+            )
+          )
+      : Promise.resolve([]),
     lhpIds.length > 0
-      ? await db
+      ? db
           .select()
           .from(lhpPhotos)
           .where(inArray(lhpPhotos.lhpId, lhpIds))
-      : [];
+      : Promise.resolve([]),
+  ]);
+
+  const verifiedLhpIds = new Set(verifiedPhotos.map((p) => p.lhpId));
+
+  const summary = {
+    total: allUserLhps.length,
+    final: allUserLhps.filter((l) => l.status === "FINAL").length,
+    draft: allUserLhps.filter((l) => l.status === "DRAFT").length,
+    verified: allUserLhps.filter((l) => verifiedLhpIds.has(l.id)).length,
+  };
+
+  // Daftar tim unik yang pernah digunakan user (untuk dropdown filter Rekap)
+  const usedTeamsMap = new Map<
+    string,
+    { id: string; code: string; name: string }
+  >();
+  for (const r of allUserLhps) {
+    if (!usedTeamsMap.has(r.teamId)) {
+      usedTeamsMap.set(r.teamId, {
+        id: r.teamId,
+        code: r.teamCode,
+        name: r.teamName,
+      });
+    }
+  }
 
   const photosByLhp = new Map<string, typeof photos>();
   for (const p of photos) {

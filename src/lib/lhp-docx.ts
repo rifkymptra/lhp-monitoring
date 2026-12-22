@@ -15,6 +15,7 @@ import {
   WidthType,
 } from "docx";
 import { fetchImageForDocument, fitDimensions, type FetchedImage } from "@/lib/image-fetch";
+import { formatPhotoStamp } from "@/lib/photo-stamp";
 import { formatIndonesianDate } from "@/lib/utils";
 import {
   SPKRT_JENIS_PENGAWASAN,
@@ -48,6 +49,8 @@ export interface LhpDocumentData {
   photos: Array<{
     imageUrl: string;
     caption?: string | null;
+    locationLabel?: string | null;
+    capturedAt?: Date | string | null;
   }>;
 }
 
@@ -88,10 +91,15 @@ function tRun(text: string, opts?: { bold?: boolean; size?: number; italics?: bo
   });
 }
 
+type LoadedDocxPhoto = FetchedImage & {
+  caption?: string | null;
+  stamp?: string | null;
+};
+
 function buildPhotoElements(
-  loadedPhotos: Array<FetchedImage & { caption?: string | null }>,
+  loadedPhotos: LoadedDocxPhoto[],
   singleMaxW = 420,
-  singleMaxH = 240
+  singleMaxH = 235
 ): (Paragraph | Table)[] {
   const photoChildren: (Paragraph | Table)[] = [];
   if (loadedPhotos.length === 1) {
@@ -100,7 +108,7 @@ function buildPhotoElements(
     photoChildren.push(
       new Paragraph({
         alignment: AlignmentType.CENTER,
-        spacing: { before: 100, after: 60 },
+        spacing: { before: 80, after: 40 },
         children: [
           new ImageRun({
             data: p.buffer,
@@ -110,12 +118,21 @@ function buildPhotoElements(
         ],
       })
     );
+    if (p.stamp) {
+      photoChildren.push(
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { after: p.caption ? 30 : 70 },
+          children: [tRun(p.stamp, { size: 17, color: "1F2937" })],
+        })
+      );
+    }
     if (p.caption) {
       photoChildren.push(
         new Paragraph({
           alignment: AlignmentType.CENTER,
-          spacing: { after: 80 },
-          children: [tRun(p.caption, { size: 18, italics: true })],
+          spacing: { after: 70 },
+          children: [tRun(p.caption, { size: 17, italics: true, color: "444444" })],
         })
       );
     }
@@ -125,7 +142,7 @@ function buildPhotoElements(
       const left = loadedPhotos[i];
       const right = loadedPhotos[i + 1];
 
-      const makePhotoCell = (item: (typeof loadedPhotos)[number] | undefined) => {
+      const makePhotoCell = (item: LoadedDocxPhoto | undefined) => {
         if (!item) {
           return new TableCell({
             width: { size: 4600, type: WidthType.DXA },
@@ -133,11 +150,11 @@ function buildPhotoElements(
             children: [new Paragraph({})],
           });
         }
-        const dims = fitDimensions(item.width, item.height, 235, 175);
+        const dims = fitDimensions(item.width, item.height, 235, 162);
         const cellChildren: Paragraph[] = [
           new Paragraph({
             alignment: AlignmentType.CENTER,
-            spacing: { before: 60, after: 40 },
+            spacing: { before: 50, after: 35 },
             children: [
               new ImageRun({
                 data: item.buffer,
@@ -147,18 +164,27 @@ function buildPhotoElements(
             ],
           }),
         ];
+        if (item.stamp) {
+          cellChildren.push(
+            new Paragraph({
+              alignment: AlignmentType.CENTER,
+              spacing: { after: item.caption ? 20 : 40 },
+              children: [tRun(item.stamp, { size: 16, color: "1F2937" })],
+            })
+          );
+        }
         if (item.caption) {
           cellChildren.push(
             new Paragraph({
               alignment: AlignmentType.CENTER,
               spacing: { after: 40 },
-              children: [tRun(item.caption, { size: 18, italics: true })],
+              children: [tRun(item.caption, { size: 16, italics: true, color: "444444" })],
             })
           );
         }
         return new TableCell({
           width: { size: 4600, type: WidthType.DXA },
-          verticalAlign: VerticalAlign.CENTER,
+          verticalAlign: VerticalAlign.TOP,
           borders: ALL_NONE,
           children: cellChildren,
         });
@@ -202,7 +228,7 @@ async function buildSpkrtFormPages(
   form: Spkrt2027FormData,
   formattedDate: string,
   signatureImg: FetchedImage | null,
-  loadedPhotos: Array<FetchedImage & { caption?: string | null }>
+  loadedPhotos: LoadedDocxPhoto[]
 ): Promise<(Paragraph | Table)[]> {
   const [bpsLogo, spkrtLogo] = await Promise.all([
     fetchImageForDocument("/assets/spkrt/image1.jpeg"),
@@ -668,7 +694,7 @@ async function buildCustomBuilderFormPages(
   values: CustomFormValues,
   formattedDate: string,
   signatureImg: FetchedImage | null,
-  loadedPhotos: Array<FetchedImage & { caption?: string | null }>
+  loadedPhotos: LoadedDocxPhoto[]
 ): Promise<(Paragraph | Table)[]> {
   const bpsLogo = await fetchImageForDocument("/assets/spkrt/image1.jpeg");
   const head = data.officeHead || {
@@ -900,11 +926,17 @@ async function buildSingleLhpDocxElements(
     ? await fetchCachedImage(data.signatureUrl, imageCache)
     : null;
 
-  const loadedPhotos = (
+  const loadedPhotos: LoadedDocxPhoto[] = (
     await Promise.all(
       data.photos.map(async (p) => {
         const fetched = await fetchCachedImage(p.imageUrl, imageCache);
-        return fetched ? { ...fetched, caption: p.caption } : null;
+        return fetched
+          ? {
+              ...fetched,
+              caption: p.caption,
+              stamp: formatPhotoStamp(p.locationLabel, p.capturedAt),
+            }
+          : null;
       })
     )
   ).filter((p): p is NonNullable<typeof p> => p !== null);
@@ -944,7 +976,7 @@ async function buildSingleLhpDocxElements(
           }),
         ];
 
-  const photoChildren = buildPhotoElements(loadedPhotos, 440, 270);
+  const photoChildren = buildPhotoElements(loadedPhotos, 420, 245);
 
   // Signature cell content
   const signatureCellChildren: Paragraph[] = signatureImg

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -20,6 +20,12 @@ import type { CurrentUser } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { usePwa } from "@/components/PwaProvider";
+
+const CurrentUserContext = createContext<CurrentUser | null>(null);
+
+export function useCurrentUser(): CurrentUser | null {
+  return useContext(CurrentUserContext);
+}
 
 export function AppShell({
   user,
@@ -74,6 +80,7 @@ export function AppShell({
   }
 
   return (
+    <CurrentUserContext.Provider value={user}>
     <div className="min-h-screen flex flex-col md:flex-row bg-slate-50">
       <ConfirmDialog
         open={logoutConfirmOpen}
@@ -281,5 +288,6 @@ export function AppShell({
         })}
       </nav>
     </div>
+    </CurrentUserContext.Provider>
   );
 }

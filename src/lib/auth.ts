@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
 import {
   SESSION_COOKIE_NAME,
@@ -27,8 +28,13 @@ export async function clearSessionCookie() {
   cookieStore.delete(SESSION_COOKIE_NAME);
 }
 
-export async function getCurrentUser(): Promise<CurrentUser | null> {
+/**
+ * Deduplikasi per-request via React.cache():
+ * Jika layout + nested layout + server page sama-sama memanggil getCurrentUser(),
+ * database hanya dipanggil 1 kali saja per request!
+ */
+export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   return getUserFromSessionToken(token);
-}
+});

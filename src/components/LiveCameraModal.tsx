@@ -1,14 +1,21 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Camera,
   Loader2,
+  LocateFixed,
+  MapPin,
   RefreshCw,
+  WifiOff,
   X,
   AlertTriangle,
 } from "lucide-react";
 import type { ExtractedPhotoPayload, LiveGpsResult } from "@/lib/photo-client";
+import {
+  getGpsAccuracyTier,
+  MAX_ACCURATE_GPS_METERS,
+} from "@/lib/photo-stamp";
 
 interface LiveCameraModalProps {
   open: boolean;
@@ -25,6 +32,7 @@ export function LiveCameraModal({
 }: LiveCameraModalProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const bestAccuracyRef = useRef<number | null>(null);
 
   const [facingMode, setFacingMode] = useState<"environment" | "user">(
     "environment"
@@ -32,6 +40,8 @@ export function LiveCameraModal({
   const [cameraError, setCameraError] = useState("");
   const [cameraReady, setCameraReady] = useState(false);
   const [capturing, setCapturing] = useState(false);
+  const [gpsCycle, setGpsCycle] = useState(0);
+  const [isOffline, setIsOffline] = useState(false);
 
   const [gps, setGps] = useState<LiveGpsResult>({
     latitude: null,
@@ -39,7 +49,30 @@ export function LiveCameraModal({
     accuracyMeters: null,
   });
 
-  // 1. Jalankan kamera live & watchPosition GPS saat modal terbuka
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncOnline = () => setIsOffline(!navigator.onLine);
+    syncOnline();
+    window.addEventListener("online", syncOnline);
+    window.addEventListener("offline", syncOnline);
+    return () => {
+      window.removeEventListener("online", syncOnline);
+      window.removeEventListener("offline", syncOnline);
+    };
+  }, []);
+
+  const handleRefreshGps = useCallback(() => {
+    bestAccuracyRef.current = null;
+    setGps({
+      latitude: null,
+      longitude: null,
+      accuracyMeters: null,
+      error: undefined,
+    });
+    setGpsCycle((c) => c + 1);
+  }, []);
+
+  // 1. Jalankan kamera live saat modal terbuka
   useEffect(() => {
     if (!open) return;
 
@@ -95,57 +128,93 @@ export function LiveCameraModal({
 
     startCamera();
 
-    // Pantau GPS real-time secara terus-menerus selama viewfinder aktif
-    let watchId: number | null = null;
-    if (window.isSecureContext && navigator.geolocation) {
-      watchId = navigator.geolocation.watchPosition(
-        (pos) => {
-          if (cancelled) return;
-          setGps({
-            latitude: pos.coords.latitude,
-            longitude: pos.coords.longitude,
-            accuracyMeters: Math.round(pos.coords.accuracy),
-            error: undefined,
-          });
-        },
-        (err) => {
-          if (cancelled) return;
-          let msg = "Gagal membaca GPS.";
-          if (err.code === err.PERMISSION_DENIED) {
-            msg = "Izin Lokasi ditolak browser.";
-          } else if (err.code === err.POSITION_UNAVAILABLE) {
-            msg = "Sinyal GPS belum ditemukan.";
-          }
-          setGps((prev) => ({ ...prev, error: msg }));
-        },
-        {
-          enableHighAccuracy: true,
-          timeout: 15000,
-          maximumAge: 5000,
-        }
-      );
-    } else if (!window.isSecureContext) {
-      setGps({
-        latitude: null,
-        longitude: null,
-        accuracyMeters: null,
-        error: "GPS butuh HTTPS",
-      });
-    }
-
     return () => {
       cancelled = true;
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
         streamRef.current = null;
       }
-      if (watchId !== null && navigator.geolocation) {
-        navigator.geolocation.clearWatch(watchId);
-      }
     };
   }, [open, facingMode]);
 
+  // 2. Pantau GPS presisi tinggi tanpa cache basi (maximumAge: 0) & pilih bacaan paling akurat
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    bestAccuracyRef.current = null;
+
+    if (!window.isSecureContext) {
+      setGps({
+        latitude: null,
+        longitude: null,
+        accuracyMeters: null,
+        error: "GPS butuh koneksi HTTPS",
+      });
+      return;
+    }
+
+    if (!navigator.geolocation) {
+      setGps({
+        latitude: null,
+        longitude: null,
+        accuracyMeters: null,
+        error: "Browser tidak mendukung GPS",
+      });
+      return;
+    }
+
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        if (cancelled) return;
+        const acc = Math.round(pos.coords.accuracy);
+        const prevBest = bestAccuracyRef.current;
+
+        // Terima bacaan pertama, atau bacaan yang lebih akurat, atau bacaan baru yang sudah cukup presisi (<= 80m)
+        const shouldAccept =
+          prevBest === null || acc <= prevBest || acc <= 80;
+
+        if (shouldAccept) {
+          bestAccuracyRef.current =
+            prevBest === null ? acc : Math.min(prevBest, acc);
+          setGps({
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+            accuracyMeters: acc,
+            error: undefined,
+          });
+        }
+      },
+      (err) => {
+        if (cancelled) return;
+        let msg = "Gagal membaca GPS.";
+        if (err.code === err.PERMISSION_DENIED) {
+          msg = "Izin Lokasi ditolak browser.";
+        } else if (err.code === err.POSITION_UNAVAILABLE) {
+          msg = "Sinyal GPS belum ditemukan.";
+        } else if (err.code === err.TIMEOUT) {
+          msg = "Pencarian GPS lambat. Coba di ruang terbuka.";
+        }
+        setGps((prev) =>
+          prev.latitude !== null ? prev : { ...prev, error: msg }
+        );
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 15000,
+        maximumAge: 0,
+      }
+    );
+
+    return () => {
+      cancelled = true;
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, [open, gpsCycle]);
+
   if (!open) return null;
+
+  const accTier = getGpsAccuracyTier(gps.accuracyMeters);
+  const hasGpsLock = gps.latitude !== null && gps.longitude !== null;
 
   async function handleSnap() {
     const video = videoRef.current;
@@ -187,6 +256,18 @@ export function LiveCameraModal({
 
       const sizeKb = Math.round(file.size / 1024);
 
+      let diagnostic: string | undefined;
+      if (!hasGpsLock) {
+        diagnostic =
+          gps.error ||
+          "GPS belum terkunci saat foto dijepret, sehingga hanya waktu foto yang dicetak di LHP.";
+      } else if (
+        gps.accuracyMeters !== null &&
+        gps.accuracyMeters > MAX_ACCURATE_GPS_METERS
+      ) {
+        diagnostic = `Akurasi GPS saat memotret masih kasar (±${gps.accuracyMeters}m > ${MAX_ACCURATE_GPS_METERS}m). Untuk menghindari salah nama desa, LHP hanya akan mencetak jam & tanggal foto.`;
+      }
+
       onCaptured({
         file,
         source: "LIVE_CAMERA",
@@ -194,14 +275,12 @@ export function LiveCameraModal({
         longitude: gps.longitude,
         accuracyMeters: gps.accuracyMeters,
         capturedAt: new Date().toISOString(),
-        exifDevice: "Kamera Live SIPANDU",
+        exifDevice: isOffline
+          ? "Kamera Live SIPANDU (Offline)"
+          : "Kamera Live SIPANDU",
         originalSizeKb: sizeKb,
         compressedSizeKb: sizeKb,
-        gpsDiagnostic:
-          gps.latitude === null
-            ? gps.error ||
-              "GPS belum terkunci saat foto dijepret. Tunggu hingga indikator GPS berwarna hijau."
-            : undefined,
+        gpsDiagnostic: diagnostic,
       });
       onClose();
     } finally {
@@ -226,7 +305,63 @@ export function LiveCameraModal({
         </button>
       </div>
 
-      {/* Viewfinder (GPS direkam senyap di background tanpa HUD) */}
+      {/* Live GPS Accuracy & Offline Status Bar */}
+      <div className="px-4 py-2 bg-slate-900/95 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-2 min-w-0">
+          {hasGpsLock ? (
+            accTier === "good" ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-semibold">
+                <MapPin className="w-3.5 h-3.5 shrink-0" />
+                GPS Akurat (±{gps.accuracyMeters}m)
+              </span>
+            ) : accTier === "fair" ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-500/20 text-sky-200 border border-sky-500/40 font-semibold">
+                <MapPin className="w-3.5 h-3.5 shrink-0" />
+                GPS Terkunci (±{gps.accuracyMeters}m)
+              </span>
+            ) : accTier === "weak" ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-200 border border-amber-500/40 font-semibold">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                GPS Agak Kasar (±{gps.accuracyMeters}m) · tunggu sebentar
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/20 text-rose-200 border border-rose-500/40 font-semibold">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                GPS Kurang Akurat (±{gps.accuracyMeters}m) · geser ke area terbuka
+              </span>
+            )
+          ) : gps.error ? (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-200 border border-amber-500/40 font-medium">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              {gps.error}
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700 font-medium">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400 shrink-0" />
+              Mencari sinyal GPS...
+            </span>
+          )}
+
+          {isOffline && (
+            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[11px] font-semibold">
+              <WifiOff className="w-3 h-3" />
+              Offline (simpan di HP)
+            </span>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={handleRefreshGps}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold cursor-pointer shrink-0"
+          title="Kunci ulang GPS agar lebih akurat"
+        >
+          <LocateFixed className="w-3.5 h-3.5 text-sky-400" />
+          Segarkan GPS
+        </button>
+      </div>
+
+      {/* Viewfinder */}
       <div className="flex-1 relative flex items-center justify-center overflow-hidden bg-black">
         {cameraError ? (
           <div className="max-w-sm mx-auto p-6 text-center text-white space-y-4">

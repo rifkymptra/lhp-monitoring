@@ -62,33 +62,56 @@ export async function GET(req: Request) {
       ? [teamIdFilter]
       : allowedTeamIds;
 
-  const teamLhps = await db
-    .select({
-      id: lhps.id,
-      userId: lhps.userId,
-      userName: users.name,
-      username: users.username,
-      taskDate: lhps.taskDate,
-      destination: lhps.destination,
-      perihal: lhps.perihal,
-      status: lhps.status,
-      teamId: lhps.teamId,
-      teamCode: teams.code,
-      teamName: teams.name,
-      teamColor: teams.color,
-      teamFormType: teams.formType,
-    })
-    .from(lhps)
-    .innerJoin(users, eq(lhps.userId, users.id))
-    .innerJoin(teams, eq(lhps.teamId, teams.id))
-    .where(
-      and(
-        inArray(lhps.teamId, targetTeamIds),
-        gte(lhps.taskDate, firstDay),
-        lte(lhps.taskDate, lastDay)
+  const [teamLhps, allBlocks] = await Promise.all([
+    db
+      .select({
+        id: lhps.id,
+        userId: lhps.userId,
+        userName: users.name,
+        username: users.username,
+        taskDate: lhps.taskDate,
+        destination: lhps.destination,
+        perihal: lhps.perihal,
+        status: lhps.status,
+        teamId: lhps.teamId,
+        teamCode: teams.code,
+        teamName: teams.name,
+        teamColor: teams.color,
+        teamFormType: teams.formType,
+      })
+      .from(lhps)
+      .innerJoin(users, eq(lhps.userId, users.id))
+      .innerJoin(teams, eq(lhps.teamId, teams.id))
+      .where(
+        and(
+          inArray(lhps.teamId, targetTeamIds),
+          gte(lhps.taskDate, firstDay),
+          lte(lhps.taskDate, lastDay)
+        )
       )
-    )
-    .orderBy(asc(lhps.taskDate), asc(users.name));
+      .orderBy(asc(lhps.taskDate), asc(users.name)),
+    db
+      .select({
+        id: calendarBlocks.id,
+        title: calendarBlocks.title,
+        reason: calendarBlocks.reason,
+        startDate: calendarBlocks.startDate,
+        endDate: calendarBlocks.endDate,
+        scope: calendarBlocks.scope,
+        blockType: calendarBlocks.blockType,
+        teamId: calendarBlocks.teamId,
+        teamCode: teams.code,
+        teamName: teams.name,
+      })
+      .from(calendarBlocks)
+      .leftJoin(teams, eq(calendarBlocks.teamId, teams.id))
+      .where(
+        and(
+          lte(calendarBlocks.startDate, lastDay),
+          gte(calendarBlocks.endDate, firstDay)
+        )
+      ),
+  ]);
 
   const lhpIds = teamLhps.map((l) => l.id);
   const photos =
@@ -121,29 +144,6 @@ export async function GET(req: Request) {
       photoCount: statuses.length,
     };
   });
-
-  // Ambil juga penandaan agenda Admin pada bulan tsb untuk konteks jadwal
-  const allBlocks = await db
-    .select({
-      id: calendarBlocks.id,
-      title: calendarBlocks.title,
-      reason: calendarBlocks.reason,
-      startDate: calendarBlocks.startDate,
-      endDate: calendarBlocks.endDate,
-      scope: calendarBlocks.scope,
-      blockType: calendarBlocks.blockType,
-      teamId: calendarBlocks.teamId,
-      teamCode: teams.code,
-      teamName: teams.name,
-    })
-    .from(calendarBlocks)
-    .leftJoin(teams, eq(calendarBlocks.teamId, teams.id))
-    .where(
-      and(
-        lte(calendarBlocks.startDate, lastDay),
-        gte(calendarBlocks.endDate, firstDay)
-      )
-    );
 
   const visibleBlocks = allBlocks.filter((b) => {
     if (b.scope === "GLOBAL") return true;

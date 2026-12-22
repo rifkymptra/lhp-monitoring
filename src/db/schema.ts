@@ -168,6 +168,7 @@ export const lhpPhotos = pgTable(
     latitude: doublePrecision("latitude"),
     longitude: doublePrecision("longitude"),
     accuracyMeters: doublePrecision("accuracy_meters"),
+    locationLabel: text("location_label"),
     capturedAt: timestamp("captured_at", { withTimezone: true }),
     exifDevice: varchar("exif_device", { length: 150 }),
     gpsStatus: gpsStatusEnum("gps_status").default("NO_GPS").notNull(),
@@ -192,6 +193,7 @@ export const fieldPhotos = pgTable(
     latitude: doublePrecision("latitude"),
     longitude: doublePrecision("longitude"),
     accuracyMeters: doublePrecision("accuracy_meters"),
+    locationLabel: text("location_label"),
     capturedAt: timestamp("captured_at", { withTimezone: true })
       .defaultNow()
       .notNull(),

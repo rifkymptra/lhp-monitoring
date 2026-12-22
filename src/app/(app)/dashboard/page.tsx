@@ -8,6 +8,7 @@ import {
   Camera,
   CheckCircle2,
   Clock,
+  CloudUpload,
   FilePlus2,
   FileStack,
   FileText,
@@ -19,12 +20,18 @@ import {
   UserCircle2,
 } from "lucide-react";
 import { LiveCameraModal } from "@/components/LiveCameraModal";
+import { useCurrentUser } from "@/components/AppShell";
 import { useToast } from "@/components/ToastProvider";
 import {
   getLiveBrowserGps,
   processPhotoBeforeUpload,
   type ExtractedPhotoPayload,
 } from "@/lib/photo-client";
+import {
+  countOfflinePhotos,
+  enqueueOfflinePhoto,
+  syncOfflinePhotos,
+} from "@/lib/offline-photo-queue";
 
 interface MeSummary {
   name?: string;
@@ -43,9 +50,10 @@ function getGreetingByTime(): string {
 
 export default function DashboardPage() {
   const toast = useToast();
+  const currentUser = useCurrentUser();
   const nativeCameraRef = useRef<HTMLInputElement | null>(null);
 
-  const [me, setMe] = useState<MeSummary>({});
+  const me: MeSummary = currentUser || {};
   const [summary, setSummary] = useState({ total: 0, final: 0, draft: 0 });
   const [unusedBankPhotos, setUnusedBankPhotos] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -53,26 +61,32 @@ export default function DashboardPage() {
   // Quick 5-second field capture directly from Beranda
   const [cameraOpen, setCameraOpen] = useState(false);
   const [savingQuickPhoto, setSavingQuickPhoto] = useState(false);
+  const [offlineCount, setOfflineCount] = useState(0);
+  const [syncingOffline, setSyncingOffline] = useState(false);
+
+  useEffect(() => {
+    countOfflinePhotos().then(setOfflineCount);
+    const onOnline = () => {
+      countOfflinePhotos().then(setOfflineCount);
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, []);
 
   useEffect(() => {
     Promise.all([
-      fetch("/api/auth/me").then(
-        (r) => (r.ok ? r.json() : {}) as Promise<{ user?: MeSummary }>
-      ),
-      fetch("/api/lhps?page=1&pageSize=1").then((r) =>
+      fetch("/api/lhps?summaryOnly=1").then((r) =>
         r.ok ? r.json() : { summary: { total: 0, final: 0, draft: 0 } }
       ),
-      fetch("/api/field-photos").then((r) =>
-        r.ok ? r.json() : { photos: [] }
+      fetch("/api/field-photos?summaryOnly=1").then((r) =>
+        r.ok ? r.json() : { unusedCount: 0 }
       ),
     ])
-      .then(([meData, lhpData, bankData]) => {
-        if (meData.user) setMe(meData.user);
+      .then(([lhpData, bankData]) => {
         if (lhpData.summary) setSummary(lhpData.summary);
-        const unused = (bankData.photos || []).filter(
-          (p: { usedInLhpId: string | null }) => !p.usedInLhpId
-        ).length;
-        setUnusedBankPhotos(unused);
+        if (typeof bankData.unusedCount === "number") {
+          setUnusedBankPhotos(bankData.unusedCount);
+        }
       })
       .catch(() => {})
       .finally(() => setLoading(false));
@@ -81,6 +95,16 @@ export default function DashboardPage() {
   async function handleQuickCaptureSave(payload: ExtractedPhotoPayload) {
     setSavingQuickPhoto(true);
     try {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        await enqueueOfflinePhoto(payload);
+        setOfflineCount((n) => n + 1);
+        toast.info(
+          "Disimpan ke Antrean Offline",
+          "Foto & GPS aman di HP. Sinkronkan 1 klik saat sinyal kembali."
+        );
+        return;
+      }
+
       const fd = new FormData();
       fd.append("file", payload.file);
       if (payload.latitude !== null)
@@ -97,16 +121,54 @@ export default function DashboardPage() {
         body: fd,
       });
       if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        const detectedLoc = data.photo?.locationLabel as
+          | string
+          | null
+          | undefined;
         setUnusedBankPhotos((n) => n + 1);
         toast.success(
           "Foto tersimpan ke Bank Foto!",
-          "Anda dapat melengkapi LHP-nya kapan saja."
+          detectedLoc
+            ? `Lokasi: ${detectedLoc}`
+            : "Anda dapat melengkapi LHP-nya kapan saja."
         );
       } else {
         toast.error("Gagal menyimpan foto ke Bank Foto.");
       }
+    } catch {
+      await enqueueOfflinePhoto(payload);
+      setOfflineCount((n) => n + 1);
+      toast.info(
+        "Disimpan ke Antrean Offline",
+        "Koneksi terputus — foto & GPS diamankan di HP hingga sinyal kembali."
+      );
     } finally {
       setSavingQuickPhoto(false);
+    }
+  }
+
+  async function handleSyncOfflineFromHome() {
+    if (syncingOffline || offlineCount === 0) return;
+    setSyncingOffline(true);
+    try {
+      const res = await syncOfflinePhotos();
+      const remaining = await countOfflinePhotos();
+      setOfflineCount(remaining);
+      if (res.synced > 0) {
+        setUnusedBankPhotos((n) => n + res.synced);
+        toast.success(
+          `${res.synced} foto offline tersinkronkan!`,
+          "Tersimpan di Bank Foto lengkap dengan lokasi & waktu."
+        );
+      } else if (res.failed > 0) {
+        toast.error(
+          "Belum dapat menyinkronkan",
+          "Pastikan koneksi internet sudah stabil lalu coba lagi."
+        );
+      }
+    } finally {
+      setSyncingOffline(false);
     }
   }
 
@@ -285,6 +347,46 @@ export default function DashboardPage() {
           </div>
         </Link>
       </div>
+
+      {/* Banner Antrean Foto Offline (jika ada foto dijepret saat blank spot) */}
+      {offlineCount > 0 && (
+        <div className="rounded-2xl bg-amber-50 border-2 border-amber-300 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+              <CloudUpload className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="text-sm font-bold text-amber-950">
+                {offlineCount} Foto Offline Menunggu Sinkronisasi
+              </div>
+              <p className="text-xs text-amber-900/80 mt-0.5">
+                Foto lapangan yang dijepret tanpa sinyal sudah aman di HP Anda.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={syncingOffline}
+              onClick={handleSyncOfflineFromHome}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-xs font-bold cursor-pointer"
+            >
+              {syncingOffline ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <CloudUpload className="w-3.5 h-3.5" />
+              )}
+              {syncingOffline ? "Menyinkronkan..." : "Sinkronkan Sekarang"}
+            </button>
+            <Link
+              href="/photos"
+              className="px-3 py-2 rounded-xl border border-amber-300 bg-white text-amber-900 text-xs font-semibold hover:bg-amber-100"
+            >
+              Lihat
+            </Link>
+          </div>
+        </div>
+      )}
 
       {/* Quick Field Capture Banner (5 detik saat di desa/lapangan) */}
       <div className="rounded-2xl bg-gradient-to-r from-sky-800 via-sky-700 to-indigo-700 text-white p-5 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">

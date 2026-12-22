@@ -63,7 +63,7 @@ export default async function EditLhpPage({
   return (
     <LhpEditor
       readOnly={!isOwner && currentUser.role !== "ADMIN"}
-      showGpsInfo={currentUser.canMonitor && !isOwner}
+      showGpsInfo={true}
       justSaved={
         sp.saved === "final"
           ? "FINAL"
