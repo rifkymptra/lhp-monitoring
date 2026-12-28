@@ -18,6 +18,7 @@ import {
   Edit3,
   Eye,
   FilePlus2,
+  FileSpreadsheet,
   Loader2,
   MapPin,
   Plus,
@@ -35,6 +36,7 @@ import {
   type ManageableTeamOption,
   type TeamMemberBrief,
 } from "@/components/CalendarAllocationModal";
+import { CalendarPlanImportModal } from "@/components/CalendarPlanImportModal";
 
 interface CalendarLhp {
   id: string;
@@ -230,6 +232,7 @@ export default function CalendarPage() {
 
   // UI state Kalender Tim
   const [allocationModalOpen, setAllocationModalOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
   const [expandedAllocId, setExpandedAllocId] = useState<string | null>(null);
   const [showAssignMemberForm, setShowAssignMemberForm] = useState(false);
   const [assignTeamId, setAssignTeamId] = useState("");
@@ -678,14 +681,24 @@ export default function CalendarPage() {
               </span>
 
               {canManageAnyTeam && (
-                <button
-                  type="button"
-                  onClick={() => setAllocationModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-xs font-bold shadow-xs transition cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Buat Alokasi Rentang
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setImportModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    Impor Excel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAllocationModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Buat Alokasi Rentang
+                  </button>
+                </div>
               )}
             </div>
           )}
@@ -1283,6 +1296,16 @@ export default function CalendarPage() {
         defaultTeamId={selectedTeamId || undefined}
         defaultYear={year}
         defaultMonth={month}
+      />
+
+      {/* Modal Impor Jadwal Massal Excel (Khusus Admin / Ketua Tim) */}
+      <CalendarPlanImportModal
+        open={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+        onImported={fetchTeamCalendar}
+        teams={teamOptions}
+        defaultTeamId={selectedTeamId || undefined}
+        defaultMonth={monthKey}
       />
 
       {/* Adaptive Bottom Sheet (HP) / Floating Card Modal (Desktop) */}

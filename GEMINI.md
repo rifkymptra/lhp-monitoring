@@ -25,7 +25,7 @@ Aplikasi web & PWA **Sistem Informasi Perjalanan Dinas Terpadu (SIPANDU)** untuk
 - **API PDF (Pages Router)**: `src/pages/api/lhps/[id]/pdf.ts`, `src/pages/api/lhps/batch-pdf.ts`.
 - **API Word & Lainnya (App Router)**: `src/app/api/lhps/[id]/docx/route.ts`, `src/app/api/lhps/batch-docx/route.ts`, `src/app/api/admin/bootstrap/route.ts`, `src/app/api/field-photos/route.ts`, `src/app/api/media/[...path]/route.ts`.
 - **Engine Dokumen & GPS**: `src/lib/lhp-pdf.tsx`, `src/lib/lhp-docx.ts`, `src/lib/batch-lhp.ts`, `src/lib/photo-stamp.ts`, `src/lib/reverse-geocode.ts`, `src/lib/offline-photo-queue.ts`.
-- **Data Wilayah Garut**: `src/data/garut-wilayah.json` (42 Kecamatan, Desa/Kelurahan, SLS resmi).
+- **Data Wilayah Garut**: `src/data/garut-wilayah.json` (42 Kecamatan, 442 Desa/Kelurahan, SLS resmi — perbarui dari `list_sls.xlsx` via `npm run wilayah:sync`).
 - **PWA**: `public/manifest.json`, `public/sw.js` (`sipandu-shell-v3`), ikon `public/sipandu-icon.png` & `public/sipandu-logo-horizontal.png`.
 
 ---
@@ -40,7 +40,7 @@ Aplikasi web & PWA **Sistem Informasi Perjalanan Dinas Terpadu (SIPANDU)** untuk
 2. **Aturan Kalender, Penanda Rencana & Alokasi Rentang**:
    - **1 Hari = Maksimal 1 LHP** per pegawai (`src/lib/calendar-rules.ts`).
    - Agenda dari Admin (`calendar_blocks`) bersifat **pengingat/peringatan** (pegawai tetap diperbolehkan membuat LHP di tanggal tersebut).
-   - **Penanda Tanggal (`calendar_plans`)**: Pegawai (untuk diri sendiri) maupun Ketua Tim/Admin (untuk anggota tim) dapat menandai tanggal rencana LHP terlebih dahulu tanpa membuat Draft LHP kosong; pegawai boleh menggeser/menghapus tandanya sendiri; saat LHP disimpan di tanggal tersebut, tanda rencana otomatis terhapus/terkonversi menjadi LHP.
+   - **Penanda Tanggal (`calendar_plans`)**: Pegawai (untuk diri sendiri) maupun Ketua Tim/Admin (untuk anggota tim, termasuk impor massal Excel `.xlsx` dengan pratinjau di `/api/calendar/plans/import`) dapat menandai tanggal rencana LHP terlebih dahulu tanpa membuat Draft LHP kosong; catatan lokasi yang cocok dengan wilayah Garut otomatis mengisi dropdown Kecamatan & Desa di kuesioner LHP (`/api/wilayah/garut?match=...`); pegawai boleh menggeser/menghapus tandanya sendiri; saat LHP disimpan di tanggal tersebut, tanda rencana otomatis terhapus/terkonversi menjadi LHP.
    - **Alokasi Rentang Kegiatan (`team_allocations`, `team_allocation_users`)**: Ketua Tim/Admin dapat membuat jendela jadwal + kuota target LHP (1, 2, 3+ LHP, opsi ulangi beberapa bulan) untuk kegiatan apa saja (mis. KSA, SPKRT, dll.); tampil sebagai kartu ringkas di atas kalender pegawai dengan progres otomatis (`Belum pilih → Terjadwal → Terpenuhi`).
    - LHP berstatus `FINAL` tetap dapat dibuka & diedit ulang oleh pemiliknya.
 3. **Tanda Tangan (Penting)**:

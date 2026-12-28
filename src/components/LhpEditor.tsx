@@ -162,6 +162,14 @@ export function LhpEditor({
   const [destination, setDestination] = useState(
     initialLhp?.destination || defaultDestination || ""
   );
+  const [autoMatchedWilayah, setAutoMatchedWilayah] = useState<{
+    kecCode: string;
+    kecName: string;
+    desaCode: string;
+    desaName: string;
+    formattedDestination: string;
+  } | null>(null);
+  const appliedCustomWilayahRef = useRef(false);
   const [perihal, setPerihal] = useState(initialLhp?.perihal || "");
   const [reportContent, setReportContent] = useState(
     initialLhp?.reportContent || ""
@@ -337,6 +345,77 @@ export function LhpEditor({
     activeFormType === "CUSTOM_BUILDER" &&
     Boolean(activeCustomSchema && activeCustomSchema.fields?.length > 0);
   const hasStructuredForm = isSpkrtForm || isCustomBuilderForm;
+
+  // Auto-match catatan lokasi dari penanda kalender ke kode Kecamatan & Desa Garut
+  useEffect(() => {
+    if (initialLhp || !defaultDestination || defaultDestination.trim().length < 3) {
+      return;
+    }
+    let active = true;
+    fetch(`/api/wilayah/garut?match=${encodeURIComponent(defaultDestination.trim())}`)
+      .then((r) => (r.ok ? r.json() : { match: null }))
+      .then((res) => {
+        if (!active || !res?.match) return;
+        const m = res.match as {
+          kecCode: string;
+          kecName: string;
+          desaCode: string;
+          desaName: string;
+          formattedDestination: string;
+        };
+        setAutoMatchedWilayah(m);
+        setSpkrtForm((prev) =>
+          prev.kecCode
+            ? prev
+            : {
+                ...prev,
+                kecCode: m.kecCode,
+                kecName: m.kecName,
+                desaCode: m.desaCode,
+                desaName: m.desaName,
+              }
+        );
+        if (m.formattedDestination) {
+          setDestination(m.formattedDestination);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [initialLhp, defaultDestination]);
+
+  // Terapkan auto-match wilayah ke field WILAYAH_GARUT pada Custom Form Builder saat tim sudah dimuat
+  useEffect(() => {
+    if (
+      initialLhp ||
+      !autoMatchedWilayah ||
+      appliedCustomWilayahRef.current ||
+      !isCustomBuilderForm ||
+      !activeCustomSchema
+    ) {
+      return;
+    }
+    const wilayahField = activeCustomSchema.fields.find(
+      (f) => f.type === "WILAYAH_GARUT"
+    );
+    if (!wilayahField) return;
+    appliedCustomWilayahRef.current = true;
+    setCustomFormValues((prev) => {
+      if (prev[wilayahField.key]) return prev;
+      return {
+        ...prev,
+        [wilayahField.key]: {
+          kecCode: autoMatchedWilayah.kecCode,
+          kecName: autoMatchedWilayah.kecName,
+          desaCode: autoMatchedWilayah.desaCode,
+          desaName: autoMatchedWilayah.desaName,
+          slsCode: "",
+          slsName: "",
+        },
+      };
+    });
+  }, [initialLhp, autoMatchedWilayah, isCustomBuilderForm, activeCustomSchema]);
 
   function handleSpkrtFormChange(next: Spkrt2027FormData) {
     setSpkrtForm(next);
