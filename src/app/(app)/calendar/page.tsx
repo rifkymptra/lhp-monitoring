@@ -37,6 +37,7 @@ import {
   type TeamMemberBrief,
 } from "@/components/CalendarAllocationModal";
 import { CalendarPlanImportModal } from "@/components/CalendarPlanImportModal";
+import { GarutWilayahPicker } from "@/components/GarutWilayahPicker";
 
 interface CalendarLhp {
   id: string;
@@ -1520,18 +1521,11 @@ export default function CalendarPage() {
                               ))}
                             </select>
                           </div>
-                          <div>
-                            <label className="block text-xs font-bold text-slate-700 mb-1">
-                              Catatan / Rencana Lokasi (Opsional)
-                            </label>
-                            <input
-                              type="text"
-                              value={editPlanNote}
-                              onChange={(e) => setEditPlanNote(e.target.value)}
-                              placeholder="Contoh: Desa Cintakarya, Kecamatan Samarang"
-                              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:ring-2 focus:ring-violet-600 focus:outline-none"
-                            />
-                          </div>
+                          <GarutWilayahPicker
+                            key={`edit-plan-${selectedPlan.id}`}
+                            value={editPlanNote}
+                            onChange={setEditPlanNote}
+                          />
                           <div className="flex items-center gap-2">
                             <button
                               type="button"
@@ -1585,18 +1579,11 @@ export default function CalendarPage() {
                           </select>
                         </div>
 
-                        <div>
-                          <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                            Catatan / Rencana Lokasi (boleh dikosongkan)
-                          </label>
-                          <input
-                            type="text"
-                            value={planNote}
-                            onChange={(e) => setPlanNote(e.target.value)}
-                            placeholder="Contoh: Desa Cintakarya, Kecamatan Samarang"
-                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:ring-2 focus:ring-violet-600 focus:outline-none"
-                          />
-                        </div>
+                        <GarutWilayahPicker
+                          key={`new-plan-${selectedDate}`}
+                          value={planNote}
+                          onChange={setPlanNote}
+                        />
 
                         <button
                           type="submit"
@@ -1779,18 +1766,12 @@ export default function CalendarPage() {
                             </div>
                           </div>
 
-                          <div>
-                            <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                              Catatan / Lokasi (boleh dikosongkan)
-                            </label>
-                            <input
-                              type="text"
-                              value={assignNote}
-                              onChange={(e) => setAssignNote(e.target.value)}
-                              placeholder="Contoh: Desa Cintakarya, Kecamatan Samarang"
-                              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:ring-2 focus:ring-violet-600 focus:outline-none"
-                            />
-                          </div>
+                          <GarutWilayahPicker
+                            key={`assign-plan-${selectedDate}`}
+                            value={assignNote}
+                            onChange={setAssignNote}
+                            label="Rencana Lokasi Wilayah Anggota (boleh dikosongkan)"
+                          />
 
                           <button
                             type="submit"
