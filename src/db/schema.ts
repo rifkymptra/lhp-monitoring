@@ -265,6 +265,106 @@ export const calendarBlockUsers = pgTable(
   ]
 );
 
+/**
+ * Alokasi Rentang Kegiatan oleh Ketua Tim / Admin
+ * Contoh: KSA rentang 24-30 Jan (target 1 LHP), atau kegiatan lain (target 1, 2, 3+ LHP).
+ */
+export const teamAllocations = pgTable(
+  "team_allocations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    teamId: uuid("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    title: varchar("title", { length: 180 }).notNull(),
+    startDate: date("start_date", { mode: "string" }).notNull(),
+    endDate: date("end_date", { mode: "string" }).notNull(),
+    targetCount: integer("target_count").default(1).notNull(),
+    note: text("note"),
+    applyToAllMembers: boolean("apply_to_all_members").default(true).notNull(),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("team_allocations_team_dates_idx").on(
+      table.teamId,
+      table.startDate,
+      table.endDate
+    ),
+    index("team_allocations_dates_idx").on(table.startDate, table.endDate),
+  ]
+);
+
+export const teamAllocationUsers = pgTable(
+  "team_allocation_users",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    allocationId: uuid("allocation_id")
+      .notNull()
+      .references(() => teamAllocations.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("team_allocation_users_alloc_user_idx").on(
+      table.allocationId,
+      table.userId
+    ),
+    index("team_allocation_users_user_idx").on(table.userId),
+  ]
+);
+
+/**
+ * Penanda / Rencana Tanggal Spesifik (1 hari = maks. 1 tanda per pegawai).
+ * Dapat dibuat sendiri oleh pegawai maupun ditetapkan oleh Ketua Tim / Admin.
+ * Otomatis terhapus/terkonversi saat LHP dibuat pada tanggal tersebut.
+ */
+export const calendarPlans = pgTable(
+  "calendar_plans",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    teamId: uuid("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    planDate: date("plan_date", { mode: "string" }).notNull(),
+    note: varchar("note", { length: 255 }),
+    allocationId: uuid("allocation_id").references(() => teamAllocations.id, {
+      onDelete: "set null",
+    }),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("calendar_plans_user_date_unique").on(
+      table.userId,
+      table.planDate
+    ),
+    index("calendar_plans_team_date_idx").on(table.teamId, table.planDate),
+    index("calendar_plans_date_idx").on(table.planDate),
+  ]
+);
+
 export const appSettings = pgTable("app_settings", {
   key: varchar("key", { length: 80 }).primaryKey(),
   value: text("value").notNull(),
@@ -394,3 +494,6 @@ export type Lhp = typeof lhps.$inferSelect;
 export type LhpPhoto = typeof lhpPhotos.$inferSelect;
 export type FieldPhoto = typeof fieldPhotos.$inferSelect;
 export type CalendarBlock = typeof calendarBlocks.$inferSelect;
+export type TeamAllocation = typeof teamAllocations.$inferSelect;
+export type TeamAllocationUser = typeof teamAllocationUsers.$inferSelect;
+export type CalendarPlan = typeof calendarPlans.$inferSelect;

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { and, desc, eq, gte, ilike, inArray, lte, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { lhpPhotos, lhps, teams } from "@/db/schema";
+import { calendarPlans, lhpPhotos, lhps, teams } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { validateLhpDateForUser } from "@/lib/calendar-rules";
 import { isValidUuid } from "@/lib/security";
@@ -319,19 +319,33 @@ export async function POST(req: Request) {
       );
     }
 
-    const [created] = await db
-      .insert(lhps)
-      .values({
-        userId: currentUser.id,
-        teamId: d.teamId,
-        taskDate: d.taskDate,
-        destination: d.destination,
-        perihal: d.perihal,
-        reportContent: d.reportContent,
-        formData: d.formData ?? null,
-        status: d.status,
-      })
-      .returning();
+    const created = await db.transaction(async (tx) => {
+      const [inserted] = await tx
+        .insert(lhps)
+        .values({
+          userId: currentUser.id,
+          teamId: d.teamId,
+          taskDate: d.taskDate,
+          destination: d.destination,
+          perihal: d.perihal,
+          reportContent: d.reportContent,
+          formData: d.formData ?? null,
+          status: d.status,
+        })
+        .returning();
+
+      // Otomatis bersihkan tanda rencana pada tanggal yang sama karena sudah menjadi LHP nyata
+      await tx
+        .delete(calendarPlans)
+        .where(
+          and(
+            eq(calendarPlans.userId, currentUser.id),
+            eq(calendarPlans.planDate, d.taskDate)
+          )
+        );
+
+      return inserted;
+    });
 
     return NextResponse.json({ lhp: created }, { status: 201 });
   } catch (err: unknown) {

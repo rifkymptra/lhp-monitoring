@@ -1,3 +1,5 @@
+import { formatGarutDestination } from "@/lib/garut-kelurahan";
+
 export interface Spkrt2027FormData {
   provinsiCode: string;
   provinsiName: string;
@@ -159,8 +161,7 @@ export function toTitleCase(input: string): string {
 }
 
 export function buildSpkrtDestination(data: Spkrt2027FormData): string {
-  if (!data.kecName.trim()) return "";
-  return `Kecamatan ${toTitleCase(data.kecName.trim())}`;
+  return formatGarutDestination(data.kecName, data.desaName);
 }
 
 export function buildSpkrtPerihal(data: Spkrt2027FormData): string {

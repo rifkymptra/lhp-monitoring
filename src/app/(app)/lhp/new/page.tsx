@@ -6,6 +6,7 @@ export default async function NewLhpPage({
   searchParams: Promise<{
     date?: string;
     teamId?: string;
+    destination?: string;
     bankPhotoIds?: string;
   }>;
 }) {
@@ -21,6 +22,7 @@ export default async function NewLhpPage({
     <LhpEditor
       defaultDate={params.date}
       defaultTeamId={params.teamId}
+      defaultDestination={params.destination}
       initialBankPhotoIds={initialBankPhotoIds}
     />
   );

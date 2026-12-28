@@ -1,4 +1,8 @@
 import { toTitleCase } from "@/lib/spkrt-form";
+import {
+  formatGarutDesaLabel,
+  formatGarutDestination,
+} from "@/lib/garut-kelurahan";
 
 export type CustomFieldType =
   | "WILAYAH_GARUT"
@@ -63,7 +67,7 @@ export function createStarterCustomFormSchema(
 ): CustomFormSchema {
   return {
     formTitle: `FORM PENGAWASAN LAPANGAN ${teamName.toUpperCase()}`,
-    destinationTemplate: "Kecamatan {{kecamatan}}",
+    destinationTemplate: "{{tujuan_wilayah}}",
     perihalTemplate: `Melaksanakan Perjalanan Dinas Pengawasan Lapangan ${teamName}`,
     narrativeTemplate: [
       "- Mengunjungi petugas lapangan atas nama {{nama_petugas}} di {{alamat_wilayah}}.",
@@ -163,8 +167,10 @@ export function getAvailableTemplateVariables(
   for (const f of fields) {
     if (f.type === "WILAYAH_GARUT") {
       vars.push(
+        { token: "tujuan_wilayah", label: "Tujuan (Desa/Kel, Kec)", fieldKey: f.key },
+        { token: "desa_label", label: "Desa / Kelurahan (otomatis)", fieldKey: f.key },
         { token: "kecamatan", label: "Kecamatan", fieldKey: f.key },
-        { token: "desa", label: "Desa/Kelurahan", fieldKey: f.key },
+        { token: "desa", label: "Nama Desa/Kelurahan", fieldKey: f.key },
         { token: "sls", label: "SLS/Sub-SLS", fieldKey: f.key },
         {
           token: "alamat_wilayah",
@@ -242,8 +248,14 @@ export function buildVariableMap(
       const kec = w.kecName ? toTitleCase(w.kecName) : "";
       const desa = w.desaName ? toTitleCase(w.desaName) : "";
       const sls = w.slsName ? toTitleCase(w.slsName) : "";
+      const desaLabel =
+        w.desaName ? formatGarutDesaLabel(w.kecName || "", w.desaName) : "";
+      const tujuanWilayah = formatGarutDestination(
+        w.kecName || "",
+        w.desaName || ""
+      );
       const alamatWilayah = [
-        desa ? `Desa/Kel. ${desa}` : "",
+        desaLabel || (desa ? `Desa/Kel. ${desa}` : ""),
         sls,
         kec ? `Kec. ${kec}` : "",
       ]
@@ -251,11 +263,15 @@ export function buildVariableMap(
         .join(", ");
 
       if (!visible) {
+        hiddenTokens.add("tujuan_wilayah");
+        hiddenTokens.add("desa_label");
         hiddenTokens.add("kecamatan");
         hiddenTokens.add("desa");
         hiddenTokens.add("sls");
         hiddenTokens.add("alamat_wilayah");
       } else {
+        map.tujuan_wilayah = tujuanWilayah;
+        map.desa_label = desaLabel;
         map.kecamatan = kec;
         map.desa = desa;
         map.sls = sls;
@@ -309,7 +325,14 @@ export function renderCustomTemplate(
           (f) =>
             f.key === t ||
             (f.type === "WILAYAH_GARUT" &&
-              ["kecamatan", "desa", "sls", "alamat_wilayah"].includes(t))
+              [
+                "tujuan_wilayah",
+                "desa_label",
+                "kecamatan",
+                "desa",
+                "sls",
+                "alamat_wilayah",
+              ].includes(t))
         );
         return field && !field.required && (!val || val.trim() === "");
       })

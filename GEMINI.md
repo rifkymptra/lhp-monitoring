@@ -37,9 +37,11 @@ Aplikasi web & PWA **Sistem Informasi Perjalanan Dinas Terpadu (SIPANDU)** untuk
    - `KETUA_TIM`: semua hak Pegawai + Kalender Tim, Rekap & ekspor gabungan anggota tim, Peta GPS tim.
    - `PIMPINAN`: akses pantau seluruh tim (Rekap, Kalender, Peta GPS, unduh LHP).
    - `ADMIN`: kelola User (satuan & impor `.xlsx`), Tim/Kegiatan, Pengingat Kalender, Form Builder, Pengaturan, Audit Log.
-2. **Aturan Kalender & Anti Bentrok**:
+2. **Aturan Kalender, Penanda Rencana & Alokasi Rentang**:
    - **1 Hari = Maksimal 1 LHP** per pegawai (`src/lib/calendar-rules.ts`).
    - Agenda dari Admin (`calendar_blocks`) bersifat **pengingat/peringatan** (pegawai tetap diperbolehkan membuat LHP di tanggal tersebut).
+   - **Penanda Tanggal (`calendar_plans`)**: Pegawai (untuk diri sendiri) maupun Ketua Tim/Admin (untuk anggota tim) dapat menandai tanggal rencana LHP terlebih dahulu tanpa membuat Draft LHP kosong; pegawai boleh menggeser/menghapus tandanya sendiri; saat LHP disimpan di tanggal tersebut, tanda rencana otomatis terhapus/terkonversi menjadi LHP.
+   - **Alokasi Rentang Kegiatan (`team_allocations`, `team_allocation_users`)**: Ketua Tim/Admin dapat membuat jendela jadwal + kuota target LHP (1, 2, 3+ LHP, opsi ulangi beberapa bulan) untuk kegiatan apa saja (mis. KSA, SPKRT, dll.); tampil sebagai kartu ringkas di atas kalender pegawai dengan progres otomatis (`Belum pilih → Terjadwal → Terpenuhi`).
    - LHP berstatus `FINAL` tetap dapat dibuka & diedit ulang oleh pemiliknya.
 3. **Tanda Tangan (Penting)**:
    - Operasional saat ini masih menggunakan **tanda tangan basah** setelah cetak. Fitur TTD digital di `/profile` tidak dipromosikan atau diwajibkan dalam alur utama kecuali user meminta secara eksplisit.
@@ -47,8 +49,9 @@ Aplikasi web & PWA **Sistem Informasi Perjalanan Dinas Terpadu (SIPANDU)** untuk
    - Di bawah setiap foto pada LHP (PDF & Word satuan maupun gabungan) tercetak otomatis: `Desa <Nama>, Kecamatan <Nama>. HH.mm WIB, DD-MM-YY` (zona waktu WIB).
    - Guard akurasi GPS: `MAX_ACCURATE_GPS_METERS = 500` (`src/lib/photo-stamp.ts`). Reverse geocoding via Nominatim + normalisasi 21 Kelurahan resmi Kabupaten Garut (`src/lib/reverse-geocode.ts`), dilakukan sekali saat upload dan disimpan di `location_label`.
    - Saat blank spot/offline, `LiveCameraModal` menyimpan foto ke IndexedDB (`src/lib/offline-photo-queue.ts`) dan otomatis sinkron saat sinyal kembali.
-5. **Form Kegiatan & Ekspor**:
+5. **Form Kegiatan, Format Tujuan & Ekspor**:
    - Mendukung form `STANDARD`, `SPKRT_2027` (poin uraian memakai strip `-`, nama KRT opsional, kolom opsional memakai placeholder "boleh dikosongkan"), dan `CUSTOM` (dibuat Admin di `/admin/forms`, punya peringatan keluar jika ada perubahan belum disimpan).
+   - Format Tujuan otomatis memuat nama Desa/Kelurahan + Kecamatan (`Desa Cintakarya, Kecamatan Samarang` / `Kelurahan Pataruman, Kecamatan Tarogong Kidul`) memakai helper ringan `src/lib/garut-kelurahan.ts` (21 Kelurahan resmi Kabupaten Garut, aman diimpor di client).
    - Ukuran foto di PDF/Word dijaga tetap (*fixed*) agar Lembar LHP tidak meluber ke halaman 2 (1 LHP = tepat 1 halaman A4).
    - Ekspor gabungan (`/rekap`) mendukung PDF & Word maksimal **25 LHP/file** (lembar LHP saja).
 6. **Akun & Impor Excel**:

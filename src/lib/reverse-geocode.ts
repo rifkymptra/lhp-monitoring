@@ -1,5 +1,6 @@
 import garutWilayahRaw from "@/data/garut-wilayah.json";
 import { isGpsAccurateForLabel } from "@/lib/photo-stamp";
+import { GARUT_KELURAHAN_KEYS } from "@/lib/garut-kelurahan";
 
 interface GarutDesaEntry {
   k: string;
@@ -11,37 +12,6 @@ interface GarutKecEntry {
   n: string;
   d: GarutDesaEntry[];
 }
-
-/**
- * Daftar 21 Kelurahan resmi di Kabupaten Garut (BPS Kabupaten Garut):
- * - Kec. Garut Kota (11)
- * - Kec. Tarogong Kidul (5)
- * - Kec. Karangpawitan (4)
- * - Kec. Tarogong Kaler (1)
- */
-const GARUT_KELURAHAN_KEYS = new Set<string>([
-  "garut kota|margawati",
-  "garut kota|sukanegla",
-  "garut kota|cimuncang",
-  "garut kota|kotawetan",
-  "garut kota|kotakulon",
-  "garut kota|muara sanding",
-  "garut kota|paminggir",
-  "garut kota|regol",
-  "garut kota|ciwalen",
-  "garut kota|pakuwon",
-  "garut kota|sukamantri",
-  "tarogong kidul|sukakarya",
-  "tarogong kidul|sukagalih",
-  "tarogong kidul|sukajaya",
-  "tarogong kidul|jayawaras",
-  "tarogong kidul|pataruman",
-  "karangpawitan|karangmulya",
-  "karangpawitan|lebakjaya",
-  "karangpawitan|sucikaler",
-  "karangpawitan|lengkongjaya",
-  "tarogong kaler|pananjung",
-]);
 
 function normalizeAdminName(input: string): string {
   return input

@@ -124,6 +124,7 @@ export function LhpEditor({
   initialLhp,
   defaultDate,
   defaultTeamId,
+  defaultDestination,
   initialBankPhotoIds,
   readOnly = false,
   showGpsInfo = true,
@@ -132,6 +133,7 @@ export function LhpEditor({
   initialLhp?: InitialLhp;
   defaultDate?: string;
   defaultTeamId?: string;
+  defaultDestination?: string;
   initialBankPhotoIds?: string[];
   readOnly?: boolean;
   showGpsInfo?: boolean;
@@ -158,7 +160,7 @@ export function LhpEditor({
     initialLhp?.taskDate || defaultDate || getTodayWib()
   );
   const [destination, setDestination] = useState(
-    initialLhp?.destination || ""
+    initialLhp?.destination || defaultDestination || ""
   );
   const [perihal, setPerihal] = useState(initialLhp?.perihal || "");
   const [reportContent, setReportContent] = useState(
@@ -1188,7 +1190,7 @@ export function LhpEditor({
             value={destination}
             disabled={readOnly}
             onChange={(e) => setDestination(e.target.value)}
-            placeholder="Contoh: Kecamatan Cikelet / Desa Sukamaju"
+            placeholder="Contoh: Desa Cintakarya, Kecamatan Samarang"
             className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm disabled:bg-slate-100 focus:ring-2 focus:ring-sky-600 focus:outline-none"
           />
         </div>
