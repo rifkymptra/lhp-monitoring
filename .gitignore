@@ -9,3 +9,5 @@ public/uploads/
 storage/
 .DS_Store
 Thumbs.db
+*.pptx
+~$*.pptx
